@@ -453,14 +453,18 @@ manifest and the CE contract. The host keeps its own in `plugin-sdk/src/api-leve
 - Extension points are not part of the plugin API: the set of points belongs to the
   owner's version, built-in plugins included (see [Dependencies](#dependencies)).
 - A plugin fits when its MAJOR equals the host's and its MINOR is not above it.
-  Stable hosts 1.x reject every 0.x contract as another MAJOR.
-- Put the version where everything you use first appeared. A missing field and the
-  historical integer `1` are diagnosed as `0.7`, which is incompatible with a 1.x host.
+  The 1.2 host also accepts `0.7`–`0.14` during the migration window; `0.15+` is unsupported.
+  A later release will end support for the old 0.x contract.
+- Put the version where everything you use first appeared. A plugin without the field
+  is `0.7` (the contract before extension points); one that extends points or states
+  `dependencies` needs at least `0.8`.
 - An incompatible plugin is not installed (`tessera-ext`, the registry block refuses it)
   and not loaded (the host does not import it and lists it under "Not loaded" in
   Settings → Plugins with "update Tessera"). The catalog behaves like the registry
   block: no Update button for an incompatible version, and a failed update leaves the
   running version untouched.
+- While API 1.2 accepts old plugins, the host shows a one-time compatibility notice for
+  installed `0.7`–`0.14` plugins, including disabled ones. It repeats if that set changes.
 
 | Version | What appeared |
 |---|---|
