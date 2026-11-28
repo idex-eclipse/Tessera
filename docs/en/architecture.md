@@ -198,8 +198,9 @@ Search and filters in fleet mode (by printer name, by the file being printed, by
 data channel from plugin to host for fleet mode (the other one, write-only, is the
 [notification center](#notification-center)), and it is deliberately narrow:
 
-- A fleet panel publishes `api.fleet.publish(printerId, { tags, searchText })`
-  and withdraws it with `api.fleet.retract(printerId)`.
+- A fleet panel or persistent plugin overlay publishes
+  `api.fleet.publish(printerId, { tags, searchText })` and withdraws it with
+  `api.fleet.retract(printerId)` when its state disappears or the surface unmounts.
 - `tags` are `{ id, labelKey, icon?, order? }`; `searchText` is a plain string.
 - The host **stores and compares strings only**. It does not know what `printing`
   or a file name means: it lists published tags as checkboxes in a filter popover
@@ -215,6 +216,8 @@ data channel from plugin to host for fleet mode (the other one, write-only, is t
 The system plugin publishes the tags `printing`, `idle` and `klippy-error` and the
 name of the file being printed from its fleet status panel. See
 [plugin-api.md](plugin-api.md#fleet).
+Config publishes its editor and Klipper restart tags from a persistent overlay so
+they remain current while Fleet is closed.
 
 ## Notification center
 

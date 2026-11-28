@@ -1,5 +1,9 @@
 export const en = {
   config: {
+    fleet: {
+      unsaved: 'Unsaved Config edits',
+      restartNeeded: 'Klipper restart needed or failed after save',
+    },
     title: 'Config files',
     otherTitle: 'Other files',
     name: 'Name',

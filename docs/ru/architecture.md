@@ -196,8 +196,9 @@ Hash-роутер. Поддерживает deep-link, F5 и back/forward.
 канал данных плагин → хост для fleet-режима (второй, только на запись, — это
 [центр уведомлений](#центр-уведомлений)), и он намеренно узкий:
 
-- Fleet-панель публикует `api.fleet.publish(printerId, { tags, searchText })` и
-  снимает запись через `api.fleet.retract(printerId)`.
+- Fleet-панель или постоянный оверлей плагина публикует
+  `api.fleet.publish(printerId, { tags, searchText })` и снимает запись через
+  `api.fleet.retract(printerId)` при исчезновении состояния или размонтировании.
 - `tags` — это `{ id, labelKey, icon?, order? }`; `searchText` — обычная строка.
 - Хост **только хранит и сравнивает строки**. Он не знает, что значат `printing`
   или имя файла: опубликованные теги он показывает как чекбоксы в popover
@@ -212,6 +213,8 @@ Hash-роутер. Поддерживает deep-link, F5 и back/forward.
 
 Плагин system публикует из своей fleet-панели статуса теги `printing`, `idle` и
 `klippy-error` и имя печатаемого файла. См. [plugin-api.md](plugin-api.md#fleet).
+Config публикует теги редактора и перезапуска Klipper из постоянного оверлея,
+поэтому они обновляются и при закрытом Fleet.
 
 ## Центр уведомлений
 

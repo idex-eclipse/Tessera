@@ -4,7 +4,7 @@ import { fileTablePoints } from '../shared/file-table/extension-points';
 export const configManifest: PluginManifest = {
   id: '@core/config',
   name: 'Config',
-  version: '4.2.0',
+  version: '4.3.0',
   entry: '/plugins/config/index.js',
   pages: [
     { id: 'config', titleKey: 'config.title', icon: 'code', element: 'mpu-config-page' },

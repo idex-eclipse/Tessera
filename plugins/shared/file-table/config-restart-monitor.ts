@@ -19,6 +19,25 @@ export interface RestartAttempt {
 
 const DURATION_MS = 100_000;
 const STORAGE_PREFIX = 'tessera:config-restart:';
+const PENDING_PREFIX = 'tessera:config-restart-needed:';
+
+/** A saved Klipper config needs a newly observed startup before ready can clear it. */
+interface PendingRestart {
+  observedStartup: boolean;
+}
+
+/** Ignore damaged browser state rather than claiming a restart was confirmed. */
+function persistedPending(printerId: string): PendingRestart | null {
+  try {
+    const raw = sessionStorage.getItem(`${PENDING_PREFIX}${printerId}`);
+    if (!raw) return null;
+    const value: unknown = JSON.parse(raw);
+    return value && typeof value === 'object' && typeof (value as PendingRestart).observedStartup === 'boolean'
+      ? { observedStartup: (value as PendingRestart).observedStartup } : null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Identify the uploaded version without storing a potentially large config in sessionStorage.
@@ -90,13 +109,16 @@ function persisted(printerId: string): RestartAttempt | null {
 /** Keep the active check alive when the Config editor or page is unmounted. */
 export class ConfigRestartMonitor {
   private attempt: RestartAttempt | null;
+  private pending: PendingRestart | null;
   private listeners = new Set<(attempt: RestartAttempt | null) => void>();
+  private pendingListeners = new Set<(pending: boolean) => void>();
   private unsubs: Array<() => void> = [];
   private interval: ReturnType<typeof setInterval> | null = null;
   private deadlineTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(private printerId: string, private target: MoonrakerProxyHandle) {
     this.attempt = persisted(printerId);
+    this.pending = persistedPending(printerId);
     this.tick();
     this.watch();
   }
@@ -113,10 +135,38 @@ export class ConfigRestartMonitor {
     return this.attempt;
   }
 
+  /** @returns Whether a saved Klipper config still awaits an observed restart. */
+  restartNeeded(): boolean {
+    return this.pending !== null;
+  }
+
+  /**
+   * Keep Fleet informed when a normal save or a later Klipper restart changes the flag.
+   * @param listener Receives the current flag immediately and after every change.
+   * @returns A function that removes this listener.
+   */
+  subscribeRestartNeeded(listener: (pending: boolean) => void): () => void {
+    this.pendingListeners.add(listener);
+    listener(this.restartNeeded());
+    return () => this.pendingListeners.delete(listener);
+  }
+
+  /**
+   * Record a completed config upload, including one in a partially saved batch.
+   * @returns Nothing; the pending flag is persisted and listeners are notified.
+   */
+  markRestartNeeded(): void {
+    // A new save cannot be covered by a startup already observed before the upload.
+    this.setPending({ observedStartup: false });
+    this.watch();
+  }
+
   /** Begin a new 100-second check just before dispatching the restart command. */
   start(id: string, file: FileRef, backup: FileRef | null, writtenText: string,
     files: ReadonlyArray<{ file: FileRef; backup: FileRef | null; text: string }> = [{ file, backup, text: writtenText }]): void {
     this.stopWatching();
+    // The monitored attempt now owns saves made before this command.
+    this.setPending(null);
     this.set({
       id, printerId: this.printerId, file, backup,
       writtenFingerprint: configFingerprint(writtenText),
@@ -131,7 +181,7 @@ export class ConfigRestartMonitor {
   commandFailed(id: string, error: unknown): void {
     if (this.attempt?.id !== id || this.attempt.phase === 'ready') return;
     this.set({ ...this.attempt, phase: 'commandError', commandError: error instanceof Error ? error.message : String(error) });
-    this.stopWatching();
+    if (!this.pending) this.stopWatching();
   }
 
   /** Persist delivery before publishing so remounted overlays do not duplicate a failure toast. */
@@ -142,7 +192,7 @@ export class ConfigRestartMonitor {
   /** Remove a resolved message after the user has seen it. */
   dismiss(): void {
     this.set(null);
-    this.stopWatching();
+    if (!this.pending) this.stopWatching();
   }
 
   private set(attempt: RestartAttempt | null): void {
@@ -156,22 +206,38 @@ export class ConfigRestartMonitor {
     for (const listener of this.listeners) listener(attempt);
   }
 
+  private setPending(pending: PendingRestart | null): void {
+    this.pending = pending;
+    try {
+      if (pending) sessionStorage.setItem(`${PENDING_PREFIX}${this.printerId}`, JSON.stringify(pending));
+      else sessionStorage.removeItem(`${PENDING_PREFIX}${this.printerId}`);
+    } catch {
+      // The in-memory flag remains useful when browser storage is unavailable.
+    }
+    for (const listener of this.pendingListeners) listener(pending !== null);
+  }
+
   private observe(state: string): void {
-    if (!this.attempt) return;
-    const next = advanceRestartAttempt(this.attempt, state, Date.now());
-    if (next !== this.attempt) this.set(next);
-    if (next.phase !== 'checking') this.stopWatching();
+    if (this.pending) {
+      if (state === 'startup' && !this.pending.observedStartup) this.setPending({ observedStartup: true });
+      else if (state === 'ready' && this.pending.observedStartup) this.setPending(null);
+    }
+    if (this.attempt) {
+      const next = advanceRestartAttempt(this.attempt, state, Date.now());
+      if (next !== this.attempt) this.set(next);
+    }
+    if (!this.pending && this.attempt?.phase !== 'checking') this.stopWatching();
   }
 
   private tick(): void {
-    if (!this.attempt) return;
+    if (!this.attempt || this.attempt.phase !== 'checking') return;
     const next = advanceRestartAttempt(this.attempt, null, Date.now());
     if (next !== this.attempt) this.set(next);
-    if (next.phase !== 'checking') this.stopWatching();
+    if (next.phase !== 'checking' && !this.pending) this.stopWatching();
   }
 
   private watch(): void {
-    if (this.attempt?.phase !== 'checking' || this.interval) return;
+    if ((!this.pending && this.attempt?.phase !== 'checking') || this.interval) return;
     this.unsubs = [
       this.target.onNotify('notify_klippy_started', () => this.observe('startup')),
       this.target.onNotify('notify_klippy_ready', () => this.observe('ready')),
@@ -180,17 +246,27 @@ export class ConfigRestartMonitor {
         if (typeof state === 'string') this.observe(state);
       }, { immediate: true }),
     ];
+    // An immediate ready snapshot can finish a restored check before subscriptions are assigned.
+    if (!this.pending && this.attempt?.phase !== 'checking') {
+      this.stopWatching();
+      return;
+    }
     this.interval = setInterval(() => {
       this.tick();
-      if (this.attempt?.phase !== 'checking') return;
-      const id = this.attempt.id;
+      if (!this.pending && this.attempt?.phase !== 'checking') return;
+      const attemptId = this.attempt?.phase === 'checking' ? this.attempt.id : null;
+      const pendingAtRequest = this.pending;
       // Polling catches state changes that arrive while the websocket reconnects.
       void this.target.request<{ state?: string }>('printer.info').then((info) => {
-        if (this.attempt?.id === id && typeof info?.state === 'string') this.observe(info.state);
+        // A late response from an older save or restart must not settle newer work.
+        const stillPending = pendingAtRequest !== null && this.pending === pendingAtRequest;
+        const sameAttempt = attemptId !== null && this.attempt?.id === attemptId && this.attempt.phase === 'checking';
+        if ((stillPending || sameAttempt) && typeof info?.state === 'string') this.observe(info.state);
       }).catch(() => {});
     }, 1500);
     // A one-shot deadline prevents an extra polling interval of apparent time remaining.
-    this.deadlineTimer = setTimeout(() => this.tick(), Math.max(0, this.attempt.deadline - Date.now()));
+    if (this.attempt?.phase === 'checking')
+      this.deadlineTimer = setTimeout(() => this.tick(), Math.max(0, this.attempt.deadline - Date.now()));
   }
 
   private stopWatching(): void {

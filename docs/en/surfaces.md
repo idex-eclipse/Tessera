@@ -436,6 +436,8 @@ Fleet mode is a full-screen host drawer with a grid of cards for all printers.
   with `api.fleet.publish(params.printerId, { tags, searchText })` (in an
   `$effect`/`connectedCallback`) and call `api.fleet.retract(params.printerId)` when
   the panel is removed. See [plugin-api.md](plugin-api.md#fleet).
+- A persistent overlay can publish the same printer-specific index when its state
+  must remain available while Fleet is closed; retract it when no tag remains.
 - Closing fleet = unmounting: subscriptions and streams are released. Cache what is
   expensive to re-create (at module level).
 - The panel's height follows its grid size; content that exceeds it scrolls inside
@@ -868,6 +870,16 @@ alone triggers a Moonraker restart. If both changed, only Klipper restarts and a
 notification says Moonraker still needs a separate restart. Without changed
 configs, Save all writes ordinary text and closes without restarting. A failed
 write or newer edit prevents restart and keeps the session open.
+Config 4.3.0 publishes two Fleet filters from its persistent overlay: any unsaved
+editable text in that printer's editor, and an unresolved Klipper restart after a
+config save. The latter covers a normal single-file save, a partially saved batch,
+an in-progress restart check, and a failed or unconfirmed attempt. It excludes
+`moonraker.conf`. A normal save remains flagged in `sessionStorage` until an
+observed Klipper `startup` followed by `ready`, even after the editor closes or
+the page reloads. A restart missed entirely during reload stays unconfirmed until
+the next observed startup and ready. A failed or unconfirmed monitored attempt
+remains flagged until the existing Dismiss action; a confirmed ready clears it
+automatically.
 The Config overlay has one top row for tabs across `.cfg`, `.conf`, other text,
 logs and images. The entire row uses the stable surface hover background, and
 vertical mouse-wheel movement scrolls the file tabs horizontally in the current

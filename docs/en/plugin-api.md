@@ -197,7 +197,8 @@ api.settingsFor(printerId).onChange((_key, all) => {
 <a id="fleet"></a>
 
 `api.fleet` lets a **fleet panel** (see [surfaces.md](surfaces.md#6-fleet-panels))
-feed the search box and filter popover of fleet mode. It is a plugin → host data
+or a persistent plugin overlay feed the search box and filter popover of fleet mode.
+It is a plugin → host data
 channel (the other one is [`api.notifications`](#notifications), write only; the rest are signals: `mpu:banner-expand`, `mpu:banner-collapse`,
 `mpu:auth-logout`); the host stores the values and never interprets them.
 
@@ -206,7 +207,7 @@ api.fleet.publish(printerId, {
   tags: [{ id: 'printing', labelKey: 'acme.filter.printing', icon: 'print', order: 0 }],
   searchText: 'benchy.gcode',
 });
-api.fleet.retract(printerId);   // when the panel goes away
+api.fleet.retract(printerId);   // when the state disappears or the surface goes away
 ```
 
 - `tags` — one checkbox per distinct `id` across all printers, with a counter.
@@ -221,6 +222,8 @@ api.fleet.retract(printerId);   // when the panel goes away
 - `publish` replaces the previous record of **your plugin** for that printer;
   identical records are ignored, so it is cheap to call from an effect. Unknown
   printers are ignored. Limits: 16 tags, 512 characters of text.
+- A persistent overlay can publish printer-specific state while Fleet is closed;
+  retract it when that state disappears or the overlay unmounts.
 - Do not publish what is not useful for search or filtering — the index is shared,
   not a storage.
 
