@@ -34,27 +34,3 @@ Thumbs.db
 .idea/
 .vscode/*
 !.vscode/extensions.json
-.claude
-.codex
-graphify*
-
-#Klipper config reference
-Config_Reference.md
-G-Codes.md
-# Local roadmap shared between chats
-*roadmap.md
-*_PLAN.md
-CLAUDE.md
-AGENTS.md
-# Pre-release and archived release notes remain local references.
-*release-notes.md
-
-# Local test plugin
-plugins/dummy/
-
-# Klipper upstream docs (local reference copy)
-docs klipper/
-docs moonraker/
-
-#motan_dumps
-motan_dumps/
