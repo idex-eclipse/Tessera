@@ -26,11 +26,13 @@
   const klippy = useKlippyState(api, printerId);
   let root = $state<HTMLDivElement | null>(null);
   let alarms = $derived(filamentAlertsFor(printerId));
+  let hasSensors = $derived(Boolean(printerId) && filament.sensors.length > 0);
 
   // System receives only the summary; sensor names and readings stay with this plugin.
   $effect(() => {
     if (!root) return;
-    const count = alarms.length;
+    // Removed sensors must also clear a previously reported critical count.
+    const count = hasSensors ? alarms.length : 0;
     root.dispatchEvent(new CustomEvent('mpu:fleet-health-report', {
       bubbles: true,
       composed: true,
@@ -58,29 +60,32 @@
   }
 </script>
 
-<div class="fleet-filament" bind:this={root}>
-  <h4>{i18n.t('widgets.filament.title')}</h4>
-  {#if !printerId || !klippy.ready}
-    <p class="placeholder">{i18n.t('fleet.filament.notReady')}</p>
-  {:else if filament.sensors.length === 0}
-    <p class="placeholder">{i18n.t('widgets.filament.noSensors')}</p>
-  {:else}
-    <ul>
-      {#each filament.sensors as sensor (sensor.id)}
-        {@const state = filament.states[sensor.id]}
-        {@const status = statusOf(sensor)}
-        <li>
-          <span class="identity">
-            <bdi class="name" title={sensor.id}>{sensor.name}</bdi>
-            <span class="kind">{kindLabel(sensor)}</span>
-          </span>
-          {#if sensor.kind === 'hall' && state?.diameter != null}
-            <span class="diameter" dir="ltr">{state.diameter.toFixed(2)} mm</span>
-          {/if}
-          <span class="status {status.tone}">{status.text}</span>
-        </li>
-      {/each}
-    </ul>
+<!-- Keep the event target mounted even when this printer has no filament section. -->
+<div bind:this={root}>
+  {#if hasSensors}
+    <section class="fleet-filament">
+      <h4>{i18n.t('widgets.filament.title')}</h4>
+      {#if !klippy.ready}
+        <p class="placeholder">{i18n.t('fleet.filament.notReady')}</p>
+      {:else}
+        <ul>
+          {#each filament.sensors as sensor (sensor.id)}
+            {@const state = filament.states[sensor.id]}
+            {@const status = statusOf(sensor)}
+            <li>
+              <span class="identity">
+                <bdi class="name" title={sensor.id}>{sensor.name}</bdi>
+                <span class="kind">{kindLabel(sensor)}</span>
+              </span>
+              {#if sensor.kind === 'hall' && state?.diameter != null}
+                <span class="diameter" dir="ltr">{state.diameter.toFixed(2)} mm</span>
+              {/if}
+              <span class="status {status.tone}">{status.text}</span>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    </section>
   {/if}
 </div>
 

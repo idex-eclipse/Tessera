@@ -791,6 +791,8 @@ the sensor recovers or is disabled. A runout already present when the UI connect
 indicator without replaying a notification. The monitor stays active when Fleet is closed.
 Core Widgets 3.5.0 also publishes the current disabled and missing-filament Fleet filters from
 that monitor; the missing-filament filter does not depend on print state.
+From Core Widgets 3.5.1, the Fleet Health section is hidden when that printer has no
+configured filament sensors; the monitor still reports no filament issue to System.
 
 Bundled Core Widgets 3.4.0 contributes a camera section while Fleet is open. It
 lists enabled cameras whose streams failed a browser media check and reports one

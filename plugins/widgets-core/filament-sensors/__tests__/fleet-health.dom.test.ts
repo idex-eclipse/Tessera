@@ -8,6 +8,9 @@ import FilamentHealthSection from '../components/fleet/FilamentHealthSection.sve
 const fixture = vi.hoisted(() => ({
   ready: true,
   sensor: { id: 'filament_switch_sensor runout', kind: 'switch', name: 'runout' } as const,
+  sensors: [{ id: 'filament_switch_sensor runout', kind: 'switch', name: 'runout' }] as Array<{
+    id: string; kind: 'switch'; name: string;
+  }>,
 }));
 
 vi.mock('../../../../plugin-sdk/src/svelte/index', () => ({
@@ -21,7 +24,7 @@ vi.mock('../../../shared/klippy-state/use-klippy-state.svelte.ts', () => ({
 
 vi.mock('../data/use-filament.svelte.ts', () => ({
   useFilament: () => ({
-    sensors: [fixture.sensor],
+    sensors: fixture.sensors,
     states: {
       [fixture.sensor.id]: {
         enabled: true, detected: false, isActive: false,
@@ -34,6 +37,7 @@ vi.mock('../data/use-filament.svelte.ts', () => ({
 afterEach(() => {
   clearFilamentAlerts('target');
   fixture.ready = true;
+  fixture.sensors = [fixture.sensor];
 });
 
 describe('filament Fleet Health contribution', () => {
@@ -79,6 +83,31 @@ describe('filament Fleet Health contribution', () => {
       await Promise.resolve();
       flushSync();
       expect(target.textContent).toContain('fleet.filament.notReady');
+      expect(reports.at(-1)).toEqual({ severity: 'none', count: 0 });
+    } finally {
+      unmount(component);
+      target.remove();
+    }
+  });
+
+  it('renders no section and clears the health report without configured sensors', async () => {
+    fixture.sensors = [];
+    setFilamentAlerts('target', [fixture.sensor.id]);
+    const target = document.createElement('div');
+    const reports: Array<{ severity: string; count: number }> = [];
+    target.addEventListener('mpu:fleet-health-report', (event) => {
+      reports.push((event as CustomEvent<{ severity: string; count: number }>).detail);
+    });
+    document.body.append(target);
+    const component = mount(FilamentHealthSection, {
+      target,
+      props: { mpuApi: {} as PluginApi, mpuParams: { printerId: 'target' } },
+    });
+    try {
+      await Promise.resolve();
+      flushSync();
+      expect(target.querySelector('.fleet-filament')).toBeNull();
+      expect(target.textContent).toBe('');
       expect(reports.at(-1)).toEqual({ severity: 'none', count: 0 });
     } finally {
       unmount(component);

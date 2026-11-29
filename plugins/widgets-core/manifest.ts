@@ -14,7 +14,7 @@ import { sliderPoints } from '../shared/slider-field/extension-points';
 export const widgetsCoreManifest: PluginManifest = {
   id: '@core/widgets',
   name: 'Core Widgets',
-  version: '3.5.0',
+  version: '3.5.1',
   entry: '/plugins/widgets-core/index.js',
   // This version of System owns the Fleet Health extension contract used below.
   dependencies: { '@core/system': '5.3.0' },
