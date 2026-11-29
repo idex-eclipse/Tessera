@@ -21,12 +21,11 @@
 
     "types": ["node", "vite/client"],
 
-    "baseUrl": ".",
     "paths": {
-      "@mpu/plugin-sdk": ["plugin-sdk/src"],
-      "@mpu/plugin-sdk/*": ["plugin-sdk/src/*"],
-      "@sdk": ["plugin-sdk/src"],
-      "@sdk/*": ["plugin-sdk/src/*"]
+      "@mpu/plugin-sdk": ["./plugin-sdk/src"],
+      "@mpu/plugin-sdk/*": ["./plugin-sdk/src/*"],
+      "@sdk": ["./plugin-sdk/src"],
+      "@sdk/*": ["./plugin-sdk/src/*"]
     }
   },
   "include": [
