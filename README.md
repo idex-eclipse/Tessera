@@ -20,8 +20,10 @@
   <img alt="Vite" src="https://img.shields.io/badge/vite-6-646cff.svg" />
   <img alt="TypeScript" src="https://img.shields.io/badge/typescript-strict-3178c6.svg" />
   <img alt="No backend required" src="https://img.shields.io/badge/backend-not%20required-informational.svg" />
-  <img alt="Version" src="https://img.shields.io/badge/version-1.0.0-green.svg" />
+  <a href="https://github.com/idex-eclipse/Tessera/releases/latest"><img alt="Latest stable release" src="https://img.shields.io/github/v/release/idex-eclipse/Tessera?label=stable" /></a>
 </p>
+
+<p align="center"><a href="#installer-one-liner">Install on your printer</a></p>
 
 ---
 
@@ -65,7 +67,7 @@
 
 ---
 
-Tessera is a browser-only control panel for Klipper printers. It talks to Moonraker directly over a single WebSocket per printer, keeps all your preferences in `localStorage`, and **needs no backend of its own to work** — the printer host runs Klipper and Moonraker, Tessera just renders them beautifully. The one exception is optional: a small on-demand service that installs registry plugins right from the UI.
+Tessera runs in the browser and connects directly to Moonraker over one WebSocket per printer. Two optional services on the printer host let you install extensions and update Tessera itself from the browser.
 
 The UI is built from **plugins**: the host provides the shell (printer tabs, sidebar, dashboard grid, settings, theming, notification surfaces) and every functional block — temperature graphs, macros, calibration wizards, file tables — is a plugin contribution. Third-party plugins are first-class citizens: they are loaded as Custom Elements and can be written in **any framework**.
 
@@ -83,16 +85,19 @@ A drag-and-drop grid of autonomous widgets, arranged per printer:
 - **Tools** — jog cross/rows, extrude & retract, force move, motors off, IDEX carriage modes (PRIMARY / COPY / MIRROR / experimental DIRECT-mode from [Dmitry Butyugin's fork of Klipper for IDEX printers](https://github.com/dmbutyugin/klipper/tree/generic-cartesian)), active-tool awareness, plus one-tap **QGL** / **Z-tilt** buttons when those commands are available
 - **Limits** — velocity, acceleration, square-corner velocity and minimum cruise ratio on the fly
 - **Outputs** — fan sliders and output-pin control (PWM and digital), plus read-only indicators for Klipper-managed auto-fans (heater_fan / controller_fan / temperature_fan)
+- **LEDs** — adjust brightness and color for a light or individual pixels on an addressable strip
 - **Camera** — live MJPEG/HLS views, multiple streams
 - **Filament** — runout sensor status and enable/disable
 - **Job queue** — reorder, start, manage queued prints
 - **Console, jobs table, G-code preview, calibrations, bed mesh** — the main pages are available as widgets too
 
-Every widget is data-autonomous: it subscribes to the proxy itself, so two widgets never share a hidden channel, and a broken plugin cannot take down the rest of the UI.
+Each widget subscribes to the printer data it needs through the Moonraker proxy. Plugins run in the same browser page as the host.
 
 Sliders pick one or two columns by the widget's own width. When blocks do not fit by height they go under accordions that remember their state, separately for wide and narrow dashboards.
 
 **Editing the layout:** open **Settings → Edit layout**. Drag a widget and resize it from its edges; on a touch screen dragging starts with a long press, so a swipe still scrolls the page. On a narrow dashboard each card gets up/down buttons and a ruler with a thumb that changes the height row by row. The toolbar stays in view above the chip strip. Undo and redo (`Ctrl+Z`, `Ctrl+Y`) and **Discard changes** cover the layout and the chips together.
+
+<p><img src="docs/screenshots/Dashboard-edit.png" alt="Dashboard layout editor with chip ordering controls and two resizable widget tiles" width="100%" /></p>
 
 <a id="quick-access-chip-strip"></a>
 ### Quick-access chip strip
@@ -102,6 +107,7 @@ A persistent strip under the banners keeps the most urgent controls one tap away
 - **Temperature chips** — current value, target badge, heating/cooling trend, tap-to-set popover (optional heater on-time timer)
 - **Macro chips** — run instantly, or open the parameter form
 - **Output chips** — fan/pin state with spinning-fan feedback; preset buttons (0/25/50/75/100 %, binary pins 0/100) + fine slider
+- **LED chips** — switch the whole strip or selected pixels on and off and restore their previous colors
 - **Tuning chips** — pressure advance, retraction, flow and speed factor, with a live preview of the exact G-code that will be sent
 - **Live Z chip** — step-adjust the running Z-offset (0.005–0.05 mm), bake it into the probe, save to config
 - **Filament chips** — detected / empty / off at a glance, toggle from the popover
@@ -109,10 +115,7 @@ A persistent strip under the banners keeps the most urgent controls one tap away
 
 Chips survive navigation and printer switches. In dashboard edit mode you add them from per-provider accordion pickers, reorder them with buttons or by dragging, and remove them with explicit controls; removed or renamed devices show an explicit *unavailable* state instead of silently decaying. Touch and stylus reordering are supported through the same host-wide drag-and-drop polyfill used by other editable surfaces.
 
-<p align="left">
-  <img src="docs/screenshots/Dashboard.png" alt="Dashboard" width="40%"/>
-  <img src="docs/screenshots/Dashboard2.png" alt="Dashboard" width="40%"/>
-</p>
+<p><img src="docs/screenshots/Dashboard.png" alt="Dashboard" width="100%" /></p>
 
 <a id="calibration-suite"></a>
 ### Calibration suite
@@ -127,23 +130,30 @@ One page, four tabs, one consistent panel language — every action shows a read
 
 Long-running calibrations survive tab switches and printer switching — activity is tracked from Moonraker's g-code store, so a tune started in another client is visible here too.
 
-<p align="left">
-  <img src="docs/screenshots/Calib1.png" alt="Probe section" width="40%"/>
-  <img src="docs/screenshots/Calib2.png" alt="Heater section" width="40%"/>
-</p>
+<p><img src="docs/screenshots/Calib1.png" alt="Probe section" width="100%" /></p>
+
+<p><img src="docs/screenshots/Calib2.png" alt="Heater section" width="100%" /></p>
 
 <a id="files-editor-preview"></a>
 ### Files, editor, preview
 
 - **Universal file table** across jobs / config / logs: extended G-code metadata (filament, time, thumbnails, printed/queued status), column manager with drag-to-reorder, per-printer sort & columns, context menus
-- **History** — a page with past print jobs
-- **3MF inspector** — open OrcaSlicer / Bambu-lineage projects in the browser: inspect plates, slice summaries and filament slots, preview thumbnails, and **extract the embedded G-code** for printing (raw `.3mf` is never uploaded to Moonraker)
-- **Config & G-code editor** — fullscreen editor with Klipper-config and G-code syntax highlighting, Jinja highlighting, section TOC, own find/replace (layout-independent hotkeys), line numbers, auto-pairs, and *Save & Restart* for `.cfg` / `moonraker.conf`
+- **Print history** — open a job to compare the slicer estimate with the actual print time or leave a note. **Print again** is available when the printer is idle and the original G-code file is still present and unchanged. The **Statistics** tab shows the printer’s failure rate and filament usage by material.
 - **G-code preview** — 2D and 3D viewers with live print-progress overlay, layer scrubbing, **follow-print** mode, and **exclude object** controls. The 3D viewer renders extrusion as solid filaments rather than plain lines, while travel moves stay as thin guides. Exclude-object UI appears when Klipper actually reports print objects — i.e. during an active print — and every exclusion is irreversible and confirmation-guarded.
 
-<p align="left">
-  <img src="docs/screenshots/3MF.png" alt="3MF upload dialog" width="40%"/>
-</p>
+<p><img src="docs/screenshots/Gcode-preview.png" alt="3D toolpaths colored by line type with the layer slider set to the last layer" width="100%" /></p>
+
+- **3MF inspector** — open OrcaSlicer / Bambu-lineage projects in the browser: inspect plates, slice summaries and filament slots, preview thumbnails, and **extract the embedded G-code** for printing (raw `.3mf` is never uploaded to Moonraker)
+
+<p><img src="docs/screenshots/3MF.png" alt="3MF upload dialog" width="100%" /></p>
+
+#### Config & G-code editor
+
+Open multiple files in tabs with Klipper, G-code and Jinja highlighting, a section index, find/replace, line numbers and bracket pairing. Jump from a macro call to its definition, or edit it in place. Minimize the editor to visit another page or printer and return to your unsaved edits.
+
+**Saving Klipper configs.** Compare a file with its backup and bring individual changes back into the editor. **Save all & Restart** saves the edited configs and restarts Klipper once. If startup fails, a notification takes you to the backup comparison so you can choose what to restore.
+
+<p><img src="docs/screenshots/Config-compare.png" alt="IDEX.cfg beside its backup with a changed section highlighted and a control to restore that block" width="100%" /></p>
 
 <a id="system-notifications"></a>
 ### System & notifications
@@ -161,9 +171,7 @@ Long-running calibrations survive tab switches and printer switching — activit
 
 A view over Moonraker's g-code store with command autocomplete (including **macro-parameter mode**: type `MACRO ` and get `NAME=` suggestions with types and defaults), a built-in G/M-code catalog with parameter signatures, regex message filters, and reverse/autoscroll preferences.
 
-<p align="left">
-  <img src="docs/screenshots/Console.png" alt="Console" width="40%"/>
-</p>
+<p><img src="docs/screenshots/Console.png" alt="Console" width="100%" /></p>
 
 <a id="multi-printer-personalization"></a>
 ### Multi-printer & personalization
@@ -173,10 +181,13 @@ A view over Moonraker's g-code store with command autocomplete (including **macr
 - **Fleet mode** — tap the chevron tab hanging under the header to slide open a drawer showing every printer's camera, print status, tool position, and temperatures in a live card grid. Each card is read-only and talks to its own printer; tap **Activate** to jump to that printer's dashboard. Panels are plugin-contributed (`printerPanels` in the manifest), so third-party plugins can add their own fleet cards.
 - **Fleet search & filters** — the drawer header has a search box (printer name or the file being printed) and filter buttons (printing / idle / Klipper error) with counters. On narrow screens the buttons collapse to icons; the layout is RTL-ready. The search data comes from the fleet panels themselves (`api.fleet`); the host does not interpret it.
 - **Fleet panel editor** — the drawer header includes an **Edit panels** action: reorder fleet panels with drag-and-drop and hide/show them per device. The layout is stored in `mpu:v2:ui` and applied consistently across printer cards. Reordering uses CSS `order` rather than moving DOM nodes, so Custom Elements are not remounted and keep their content and height.
+
+<p><img src="docs/screenshots/Fleet-overview.png" alt="Fleet Overview with two printers side by side, one on standby and the other in Klipper shutdown" width="100%" /></p>
+
 - **Offline overlay** — infrastructure-only (never reads business data); you can switch printers without dismissing it
-- **Settings sync** — opt-in per plugin, device-global
+- **Settings sync** — each plugin can share one set of preferences across printers on this device. To share a printer’s dashboard, chips and per-printer plugin settings with another browser, import a settings export there. Both browsers then use that printer’s settings in Moonraker. Appearance stays specific to each device.
 - **Settings export and import** — in **Settings → About / Debug**: a JSON file with your preferences, without authorization tokens
-- **Themes** — light & dark, every color a CSS variable; accent customization and custom background images are supported
+- **Appearance & accessibility** — light and dark themes with optional high contrast, custom accents and backgrounds. Adjust text size from 80% to 150%, change letter spacing or upload your own font.
 - **i18n** — English & Russian, RTL-ready layout
 - **Narrow screens** — in a window up to 768px the side panels open as full-width overlays. Banners, chips and the dashboard follow the width of the work area, so they can go narrow on a wide window too: the dashboard becomes one column (each widget keeps its row height), banners are collapsed by default, and chips start closed and open as a two-row scrolling strip; both collapse on scroll down. On a wide screen banners and chips collapse only when they take too much height. Settings shows a list of tabs, and a tab opens in its place with a back button. Pages and widgets adapt to their own width
 
@@ -233,7 +244,7 @@ directory. The branch and "plugins by URL" come from **S) Settings**: defaults a
 2. download the prebuilt UI of the chosen branch into `~/tessera` and check its sha256. Nothing is built on the printer;
 3. write an nginx site (`sites-available/tessera` + symlink in `sites-enabled`) modeled on the kiauh/fluidd pattern: SPA fallback, no-cache `index.html`, gzip, unlimited upload size, `location /extensions/` for plugin provisioning, `location /tessera-api/` for the UI install service, and reverse-proxies `/websocket` + `/printer|api|access|machine|server/` to Moonraker. Note that the first printer Tessera creates connects to `<host>:7125` directly, not through this proxy. If Moonraker refuses that connection, add the UI's address to `cors_domains` in `moonraker.conf`, or set the printer's URL to `http://<host>:8000` to go through the proxy;
 4. create `tessera-shell.cfg` (shaper/belt graph shell commands) in your Klipper config dir and include it in `printer.cfg` **only if** the `gcode_shell_command` extension is detected. Otherwise it prints the manual kiauh install instructions and leaves the include out, so a missing extension can never brick your config on restart;
-5. create the `tessera` (this menu) and `tessera-ext` (plugin manager) commands, and enable the service for installing plugins from the UI;
+5. create the `tessera` and `tessera-ext` commands and enable the selected services for installing extensions and updating Tessera from the browser. In **Settings → About → Update**, you can update the current branch or switch to another published build.
 6. remind you to `FIRMWARE_RESTART` when ready.
 
 <a id="installer-menu"></a>
@@ -264,7 +275,7 @@ Enter.
 | **1) Install** | first installation (see above) |
 | **2) Update** | shows the installed commit and the commit of the branch's published build. *Update Tessera* downloads the build and rewrites the nginx/Klipper config without asking anything. *Reinstall* downloads the build again even if it is current |
 | **3) Remove** | complete uninstall. It lists everything first and asks for confirmation: nginx site and logs, the `[include]` in `printer.cfg` (backup: `printer.cfg.tessera-bak`), `tessera-shell.cfg`, both commands, the service units, `~/tessera`, `install.conf`, the addresses and tokens of plugin services, and the nginx upgrade map unless another site uses it. Installed extensions can be kept in `~/tessera-extensions-backup`. Packages (nginx, python3) and your `shapers/` graphs stay |
-| **S) Settings** | branch (picked from the branches with a published build; Update is offered after a change), plugins by URL and installing from the UI (applied at once) |
+| **S) Settings** | choose a branch with a published build, allow plugins by URL, and turn browser-based extension installation and Tessera updates on or off |
 | **E) Extensions** | the plugin manager, see [Extensions](#installing-extensions) |
 
 <details>
@@ -283,7 +294,7 @@ Environment variables override `install.conf`:
 | Variable | Default | Purpose |
 |---|---|---|
 | `TESSERA_DIR` | `~/tessera` | build + extensions directory |
-| `TESSERA_BRANCH` | `main` | a branch with a published build (`main`, `dev`) |
+| `TESSERA_BRANCH` | `main` | branch with a published build |
 | `TESSERA_REPO` | upstream repo | forks |
 | `TESSERA_PORT` | `8000` | nginx port for the UI (asked again on conflict) |
 | `TESSERA_MOONRAKER` | `127.0.0.1:7125` | Moonraker upstream for the proxy |
@@ -291,6 +302,7 @@ Environment variables override `install.conf`:
 | `TESSERA_KLIPPER_DIR` | `~/klipper` | used to detect `gcode_shell_command` |
 | `TESSERA_ALLOW_REMOTE_PLUGINS` | previous choice (`0` on first install) | `1` = allow installing UI plugins by URL (turns off the CSP) |
 | `TESSERA_UI_INSTALL` | previous choice (`1` on first install) | `0` = plugins through `tessera-ext` only, no service for the UI |
+| `TESSERA_UI_UPDATE` | previous choice (`1` on first install) | `0` disables Tessera updates from the browser |
 | `TESSERA_ARCHIVE` | none | install from a local archive (`tools/pack-release.sh`): forks, offline |
 | `TESSERA_SKIP_NGINX=1` | off | bring your own reverse proxy |
 | `TESSERA_SKIP_KLIPPER_CFG=1` | off | web UI only, touch no Klipper config |
@@ -308,7 +320,7 @@ registry, which holds each plugin's open sources and prebuilt archives. A plugin
 downloaded, checked against its sha256 and unpacked into `~/tessera/extensions/`; nothing is
 built on the printer. The easiest way is in the UI: **Settings → Plugins → Plugin registry**.
 The manager selects the newest release compatible with this Tessera and its dependencies.
-The same in a terminal:
+**Install** also enables the plugin in the current browser. To install from a terminal, use `tessera-ext`:
 
 ```bash
 tessera-ext                     # menu: Install / Update / Remove (or E) in the `tessera` menu)
@@ -316,8 +328,7 @@ tessera-ext install spoolman    # or directly
 tessera-ext branch dev          # registry branch, e.g. unreleased versions (menu: S) Settings)
 ```
 
-Then enable the plugin in the UI: **Settings → Plugins → Refresh → Install**. After an
-update, reload the page (F5). Details: [docs/en/deployment.md](docs/en/deployment.md#from-the-plugin-registry-recommended).
+After a **terminal installation**, open **Settings → Plugins → Refresh → Install** to enable the plugin in this browser. After updating an extension, reload the page to use its new code. [Extension installation guide](docs/en/deployment.md#from-the-plugin-registry-recommended).
 
 <a id="manual-development"></a>
 ### Manual / development
@@ -327,18 +338,11 @@ git clone https://github.com/idex-eclipse/tessera.git
 cd tessera
 npm install
 npm run dev        # vite dev server + /extensions/ middleware
-npm run dev:mock   # UI + two virtual Moonraker printers at http://127.0.0.1:5174
-npm run test:mock-browser # Playwright Chromium scenarios with the mock printers
 npm run build      # production bundle → host/dist
 npm run typecheck  # tsc --noEmit
 npm run svelte-check
 npm run test       # vitest
 ```
-
-`dev:mock` needs no printer. It starts one ready printer with sample files, history,
-camera and calibration data, and one with a Klipper error. `test:mock-browser` exercises
-the built-in UI against these printers (run `npx playwright install chromium` once);
-see [the development guide](docs/en/architecture.md#mock-moonraker-for-development).
 
 Serve `host/dist` with any static server and reverse-proxy Moonraker's API and
 WebSocket to the same origin (see `deploy/install.sh` for the reference nginx
@@ -377,11 +381,12 @@ The **host** is a deliberately dumb orchestrator: printer tabs, sidebar, dashboa
 <a id="plugin-model"></a>
 ### Plugin model
 
-Plugins contribute through a manifest:
+Remote plugins declare the minimum Plugin API version they use in their manifest (for example, `"pluginApi": "1.0"`). Tessera 1.1.0 supports Plugin API 1.0 and 1.1.
 
 ```ts
 interface PluginManifest {
   id: string; name: string; version: string; entry: string;
+  pluginApi?: string;                // required for remote plugins on stable 1.x hosts
   pages?: PageContribution[];        // sidebar entries, receive route query as params
   widgets?: WidgetContribution[];    // dashboard tiles (+ optional headerElement)
   chips?: ChipContribution[];        // quick-access strip: element + pickerElement
@@ -459,14 +464,14 @@ Four layers, no auto-updates in the browser — **files on disk are the source o
 1. **Provisioning** — `extensions/<id>/` on the host (dev: vite middleware; prod: nginx `location /extensions/`). Reviewed plugins come from the [tessera-ext](https://github.com/idex-eclipse/Tessera-Ext) registry in the UI or through `tessera-ext`: prebuilt archives checked against sha256, nothing is built on the printer;
 2. **Discovery** — same-origin catalog `/extensions/index.json`, regenerated by `tessera-ext sync`; plus an advanced *Add by URL* mode with a trust confirmation and an `external` badge;
 3. **Loading** — fetch manifest → resolve entry against the manifest URL → `import()` → merge locales → sanitize contributions;
-4. **Enablement** — per-printer enable, version badges, hot *Update* without reload.
+4. **Enablement** — enable a plugin per printer and check its installed version. *Update* refreshes the manifest. Reload the page to run updated plugin code.
 
 Remote plugin build rules (vite lib-mode): define `process.env.NODE_ENV`, keep runtime dependencies bundled (bare imports don't resolve in browser `import()`), and keep `manifest.entry` in sync with the built filename.
 
 <a id="where-settings-live"></a>
 ### Where settings live
 
-Everything is `localStorage` under a versioned prefix (`mpu:v2:*`): printers, active printer, installed plugins, UI prefs (including fleet-mode state, fleet panel order/visibility, accent color, background image and hotkey overrides), per-printer dashboard/page/chip layout, and plugin settings (per printer or device-global). Schema changes show an export-or-reset dialog; the only silent step is a one-time backfill of the layout flags for older settings.
+The browser keeps its working copy in `localStorage` under `mpu:v2:*`. Tessera mirrors dashboard layouts, chips and per-printer plugin settings in that printer’s Moonraker database. It mirrors device preferences separately for each browser. The printer list, active printer, access tokens and background image stay on the device. [Settings and storage](docs/en/settings.md#mirror-in-moonraker).
 
 <a id="project-structure"></a>
 <details>
@@ -487,7 +492,7 @@ tessera/
 │   │                #   3MF inspector, uPlot core, core-keeper, loader, accordion,
 │   │                #   responsive, exclude-objects) — never a data bus
 │   ├── widgets-core/  # temperature, macros, tools, limits, outputs,
-│   │                  #   camera, filament, job-queue + their chips + fleet panels
+│   │                  #   LEDs, camera, filament, job-queue + their chips + fleet panels
 │   ├── calibrations/  # shaper / belts / probe / heaters / mesh + livez chip
 │   ├── system/        # status widget and fleet panel, right panel, banner,
 │   │                  #   notifications, machine page, power chip
