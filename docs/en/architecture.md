@@ -205,8 +205,12 @@ data channel from plugin to host for fleet mode (the other one, write-only, is t
 - The host **stores and compares strings only**. It does not know what `printing`
   or a file name means: it lists published tags as checkboxes in a filter popover
   (label via `i18n.t(labelKey)`) and matches the search query against the printer
-  name and `searchText`. The user can match any or all selected tags; search is
-  combined with the tag result using AND.
+  name and `searchText`. The user can match any or all selected tags, or negate
+  the entire selected group: NOT (any) shows printers with none of the tags;
+  NOT (all) shows printers missing at least one tag. A printer with no published
+  tags qualifies for a negated result. An empty selection does not filter,
+  regardless of the NOT switch. Search is combined with the tag result using AND.
+  The result bar explains the selected tag rule and shows the current count.
 - Records are keyed by (plugin, printer); several plugins can publish for one
   printer and the host merges them. Unchanged records are deduplicated, and records
   of removed printers are dropped.

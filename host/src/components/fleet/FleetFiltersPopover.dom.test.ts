@@ -18,6 +18,7 @@ describe('FleetFiltersPopover (jsdom)', () => {
     document.body.appendChild(target);
     const onToggleTag = vi.fn();
     const onModeChange = vi.fn();
+    const onNegatedChange = vi.fn();
     const drawerKeydown = vi.fn();
     window.addEventListener('keydown', drawerKeydown);
     const component = mount(FleetFiltersPopover, {
@@ -27,8 +28,10 @@ describe('FleetFiltersPopover (jsdom)', () => {
         tags,
         activeTagIds: new Set(['printing']),
         mode: 'or',
+        negated: false,
         onToggleTag,
         onModeChange,
+        onNegatedChange,
       },
     });
     flushSync();
@@ -40,7 +43,7 @@ describe('FleetFiltersPopover (jsdom)', () => {
       flushSync();
 
       expect(trigger.getAttribute('aria-expanded')).toBe('true');
-      const checks = target.querySelectorAll<HTMLInputElement>('input[type="checkbox"]');
+      const checks = target.querySelectorAll<HTMLInputElement>('.tag-list input[type="checkbox"]');
       expect(checks).toHaveLength(2);
       expect(checks[0]?.checked).toBe(true);
       expect(checks[1]?.checked).toBe(false);
@@ -50,6 +53,11 @@ describe('FleetFiltersPopover (jsdom)', () => {
 
       target.querySelector<HTMLInputElement>('input[value="and"]')?.click();
       expect(onModeChange).toHaveBeenCalledWith('and');
+
+      const negate = target.querySelector<HTMLInputElement>('input[role="switch"]')!;
+      expect(negate.checked).toBe(false);
+      negate.click();
+      expect(onNegatedChange).toHaveBeenCalledWith(true);
 
       drawerKeydown.mockClear();
       target.querySelector('input')?.dispatchEvent(new KeyboardEvent('keydown', {
@@ -72,7 +80,10 @@ describe('FleetFiltersPopover (jsdom)', () => {
     document.body.append(target, outside);
     const component = mount(FleetFiltersPopover, {
       target,
-      props: { i18n, tags, activeTagIds: new Set<string>(), mode: 'or', onToggleTag: vi.fn(), onModeChange: vi.fn() },
+      props: {
+        i18n, tags, activeTagIds: new Set<string>(), mode: 'or', negated: false,
+        onToggleTag: vi.fn(), onModeChange: vi.fn(), onNegatedChange: vi.fn(),
+      },
     });
     flushSync();
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { FleetIndexEntry, FleetTag } from '../../../../plugin-sdk/src/types';
 
-import { collectTags, matchPrinter } from '../fleet-filter';
+import { collectTags, fleetFilterDescriptionKey, matchPrinter } from '../fleet-filter';
 
 const PRINTING: FleetTag = { id: 'printing', labelKey: 'k.printing', order: 0 };
 const IDLE: FleetTag = { id: 'idle', labelKey: 'k.idle', order: 1 };
@@ -47,6 +47,39 @@ describe('matchPrinter', () => {
     expect(matchPrinter(printer, withAlert, 'cube', selected, 'and')).toBe(false);
   });
 
+  it('applies NOT to the whole selected group in all four logical combinations', () => {
+    const selected = new Set(['printing', 'idle']);
+    const entries: FleetIndexEntry[] = [
+      { tags: [], searchText: '' },
+      { tags: [PRINTING], searchText: '' },
+      { tags: [IDLE], searchText: '' },
+      { tags: [PRINTING, IDLE], searchText: '' },
+    ];
+
+    // The order covers neither tag, either individual tag, and both tags.
+    expect(entries.map((entry) => matchPrinter(printer, entry, '', selected, 'or', false)))
+      .toEqual([false, true, true, true]);
+    expect(entries.map((entry) => matchPrinter(printer, entry, '', selected, 'and', false)))
+      .toEqual([false, false, false, true]);
+    expect(entries.map((entry) => matchPrinter(printer, entry, '', selected, 'or', true)))
+      .toEqual([true, false, false, false]);
+    expect(entries.map((entry) => matchPrinter(printer, entry, '', selected, 'and', true)))
+      .toEqual([true, true, true, false]);
+  });
+
+  it('keeps search outside NOT and treats a missing index as having no tags', () => {
+    const selected = new Set(['printing']);
+    expect(matchPrinter(printer, null, 'voron', selected, 'or', true)).toBe(true);
+    expect(matchPrinter(printer, null, 'prusa', selected, 'or', true)).toBe(false);
+    expect(matchPrinter(printer, printing, 'voron', selected, 'or', true)).toBe(false);
+    expect(matchPrinter(printer, printing, 'prusa', selected, 'or', true)).toBe(false);
+  });
+
+  it('leaves an empty tag selection neutral in both modes when NOT is enabled', () => {
+    expect(matchPrinter(printer, null, '', none, 'or', true)).toBe(true);
+    expect(matchPrinter(printer, printing, '', none, 'and', true)).toBe(true);
+  });
+
   it('returns no result for mutually exclusive states in AND mode', () => {
     expect(matchPrinter(printer, printing, '', new Set(['printing', 'idle']), 'and')).toBe(false);
     expect(matchPrinter(printer, printing, '', new Set(), 'and')).toBe(true);
@@ -60,6 +93,15 @@ describe('matchPrinter', () => {
     expect(matchPrinter(printer, printing, 'benchy', new Set(['printing']))).toBe(true);
     expect(matchPrinter(printer, printing, 'benchy', new Set(['idle']))).toBe(false);
     expect(matchPrinter(printer, printing, 'cube', new Set(['printing']))).toBe(false);
+  });
+});
+
+describe('fleetFilterDescriptionKey', () => {
+  it('uses a distinct explanation for each logical combination', () => {
+    expect(fleetFilterDescriptionKey('or', false)).toBe('fleet.filterDescriptionAny');
+    expect(fleetFilterDescriptionKey('and', false)).toBe('fleet.filterDescriptionAll');
+    expect(fleetFilterDescriptionKey('or', true)).toBe('fleet.filterDescriptionNotAny');
+    expect(fleetFilterDescriptionKey('and', true)).toBe('fleet.filterDescriptionNotAll');
   });
 });
 

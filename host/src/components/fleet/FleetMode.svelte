@@ -14,7 +14,7 @@
 
   import { getAppContext } from '../../app-context.ts';
   import { getPluginApi } from '../../core/plugin-api-cache.ts';
-  import { collectTags, matchPrinter } from '../../core/fleet-filter.ts';
+  import { collectTags, fleetFilterDescriptionKey, matchPrinter } from '../../core/fleet-filter.ts';
   import type { FleetFilterMode } from '../../core/fleet-filter.ts';
   import type { FleetTag } from '../../../../plugin-sdk/src/types.ts';
 
@@ -66,6 +66,7 @@
   let query = $state('');
   let activeTags = $state<ReadonlySet<string>>(new Set());
   let filterMode = $state<FleetFilterMode>('or');
+  let filtersNegated = $state(false);
   let searchEl = $state<HTMLInputElement | null>(null);
 
   let entries = $derived(printers.map((p) => ctx.fleetIndex.forPrinter(p.id)));
@@ -92,7 +93,7 @@
   let visibleIds = $derived(
     new Set(
       printers
-        .filter((p, i) => matchPrinter(p, entries[i] ?? null, query, activeTags, filterMode))
+        .filter((p, i) => matchPrinter(p, entries[i] ?? null, query, activeTags, filterMode, filtersNegated))
         .map((p) => p.id),
     ),
   );
@@ -420,8 +421,10 @@
           tags={filterOptions}
           activeTagIds={activeTags}
           mode={filterMode}
+          negated={filtersNegated}
           onToggleTag={toggleTag}
           onModeChange={(next) => (filterMode = next)}
+          onNegatedChange={(next) => (filtersNegated = next)}
         />
       {/if}
       {#if registryPanels.length > 0}
@@ -449,10 +452,18 @@
   {:else}
     {#if filtering}
       <div class="fleet-result" role="status">
-        <span>
-          {visibleIds.size === 0
-            ? i18n.t('fleet.noMatches')
-            : i18n.t('fleet.count', { shown: visibleIds.size, total: printers.length })}
+        <span class="fleet-result-summary">
+          {#if activeTags.size > 0}
+            <span>{i18n.t(fleetFilterDescriptionKey(filterMode, filtersNegated))}</span>
+            {#if query.trim()}
+              <span>{i18n.t('fleet.filterSearchNote')}</span>
+            {/if}
+          {/if}
+          <span>
+            {visibleIds.size === 0
+              ? i18n.t('fleet.noMatches')
+              : i18n.t('fleet.count', { shown: visibleIds.size, total: printers.length })}
+          </span>
         </span>
         <button
           class="fleet-result-reset"
@@ -789,7 +800,16 @@
     color: var(--text-secondary);
     font-size: var(--font-size-sm);
   }
+  /* Let the rule and count wrap beside Reset in narrow or RTL layouts. */
+  .fleet-result-summary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--space-sm);
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
   .fleet-result-reset {
+    flex-shrink: 0;
     border: none;
     background: transparent;
     color: var(--accent);

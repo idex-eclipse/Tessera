@@ -9,15 +9,19 @@
     tags,
     activeTagIds,
     mode,
+    negated,
     onToggleTag,
     onModeChange,
+    onNegatedChange,
   }: {
     i18n: HostI18n;
     tags: FleetTagCount[];
     activeTagIds: ReadonlySet<string>;
     mode: FleetFilterMode;
+    negated: boolean;
     onToggleTag: (id: string) => void;
     onModeChange: (mode: FleetFilterMode) => void;
+    onNegatedChange: (negated: boolean) => void;
   } = $props();
 
   let open = $state(false);
@@ -124,6 +128,15 @@
         <span>{i18n.t('fleet.filterModeAll')}</span>
       </label>
     </fieldset>
+    <label class="negate-choice" class:chosen={negated}>
+      <input
+        type="checkbox"
+        role="switch"
+        checked={negated}
+        onchange={(event) => onNegatedChange(event.currentTarget.checked)}
+      />
+      <span>{i18n.t('fleet.filterNegate')}</span>
+    </label>
     <div class="tag-list" role="group" aria-label={i18n.t('fleet.filters')}>
       {#each tags as { tag, count } (tag.id)}
         <label class="tag-row">
@@ -158,7 +171,7 @@
     color: var(--text-primary);
     background: var(--bg-surface-hover);
   }
-  .filter-trigger:focus-visible, .mode-choice:focus-within, .tag-row:focus-within {
+  .filter-trigger:focus-visible, .mode-choice:focus-within, .negate-choice:focus-within, .tag-row:focus-within {
     outline: 2px solid var(--border-focus);
     outline-offset: 2px;
   }
@@ -211,6 +224,21 @@
     cursor: pointer;
   }
   .mode-choice.chosen { border-color: var(--accent); color: var(--text-primary); }
+  /* A full-width switch keeps its label readable in narrow and RTL popovers. */
+  .negate-choice {
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
+    min-height: 44px;
+    margin-bottom: var(--space-sm);
+    padding-inline: var(--space-sm);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    overflow-wrap: anywhere;
+  }
+  .negate-choice.chosen { border-color: var(--accent); color: var(--text-primary); }
+  .negate-choice input { accent-color: var(--accent); }
   .tag-list { display: grid; gap: 2px; }
   .tag-row {
     display: flex;
