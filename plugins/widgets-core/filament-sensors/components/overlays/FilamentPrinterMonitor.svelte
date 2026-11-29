@@ -4,6 +4,8 @@
   import type { PluginApi } from '../../../../../plugin-sdk/src/types.ts';
   import { useKlippyState } from '../../../../shared/klippy-state/use-klippy-state.svelte.ts';
   import { publishFilamentRunout } from '../../../notifications.ts';
+  import { setFleetContribution } from '../../../fleet-contributions.ts';
+  import { filamentFleetTags } from '../../data/filament-fleet.ts';
   import {
     clearFilamentAlerts,
     EMPTY_FILAMENT_ALERT_STATE,
@@ -21,6 +23,7 @@
   const klippy = useKlippyState(api, printerId);
   let printState = $state<string | null>(null);
   let alertState = EMPTY_FILAMENT_ALERT_STATE;
+  const fleetSource = Symbol('filament');
 
   // The proxy replays print_stats after reconnect; this monitor stays mounted across routes.
   onMount(() => {
@@ -51,7 +54,17 @@
     for (const sensor of result.triggered) publishFilamentRunout(api, printerId, sensor.name);
   });
 
-  onDestroy(() => clearFilamentAlerts(printerId));
+  // The existing all-printer monitor keeps these filters current while Fleet is closed.
+  $effect(() => {
+    const tags = filamentFleetTags(klippy.ready, filament.sensors, filament.states);
+    setFleetContribution(api.fleet, printerId, fleetSource,
+      tags.length > 0 ? { tags, searchText: '' } : null);
+  });
+
+  onDestroy(() => {
+    clearFilamentAlerts(printerId);
+    setFleetContribution(api.fleet, printerId, fleetSource, null);
+  });
 </script>
 
 <!-- The overlay owns subscriptions but has no visible controls. -->

@@ -223,6 +223,9 @@ failed tag includes cancelled and interrupted jobs; an active print does not hid
 the preceding finished outcome. These tags last only while Fleet is open.
 Core Widgets publishes a camera-stream failure tag from its Fleet camera panel;
 the checks and tag last only while Fleet is open, including with the panel hidden.
+Its persistent filament monitor publishes disabled-sensor and missing-filament tags
+for all configured printers, including while Fleet is closed. Core Widgets combines
+these with its camera tag before publishing the plugin's single record per printer.
 
 ## Notification center
 

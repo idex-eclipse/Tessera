@@ -449,6 +449,11 @@ Fleet mode is a full-screen host drawer with a grid of cards for all printers.
   MJPEG, snapshots and HLS are checked. `iframe` and WebRTC remain unknown because
   the built-in player cannot reliably verify them. Hidden panels remain mounted
   even when a card has no visible panels, so Fleet-scoped checks continue.
+- Bundled Core Widgets 3.5.0 adds **Filament sensor disabled** when any configured
+  sensor is off and **Filament not detected** when any enabled sensor reports no
+  filament, including while the printer is idle. Its existing persistent monitor
+  keeps these filters current while Fleet is closed; they disappear when Klipper
+  is not ready. Both filters can apply to one printer with different sensors.
 - The panel's height follows its grid size; content that exceeds it scrolls inside
   the panel. A full-width (12-column) panel has a "Fit content height" checkbox in
   edit mode. When enabled, each printer card grows that panel to fit its own
@@ -784,6 +789,8 @@ current sensor states for that card's printer. A detected filament loss from an 
 during printing or pause raises a critical notification, and Fleet Health stays critical until
 the sensor recovers or is disabled. A runout already present when the UI connects colors the
 indicator without replaying a notification. The monitor stays active when Fleet is closed.
+Core Widgets 3.5.0 also publishes the current disabled and missing-filament Fleet filters from
+that monitor; the missing-filament filter does not depend on print state.
 
 Bundled Core Widgets 3.4.0 contributes a camera section while Fleet is open. It
 lists enabled cameras whose streams failed a browser media check and reports one
