@@ -109,6 +109,15 @@ describe('mock Moonraker state and sessions', () => {
     state.dispose();
   });
 
+  it('pages job history in either requested order', () => {
+    const state = new MockPrinterState('ready');
+    const page = handleRpc(state, 'server.history.list', { limit: 1, start: 1, order: 'desc' }) as { jobs: Array<{ status: string }> };
+    expect(page.jobs.map((job) => job.status)).toEqual(['cancelled']);
+    const ascending = handleRpc(state, 'server.history.list', { limit: 1, start: 0, order: 'asc' }) as typeof page;
+    expect(ascending.jobs.map((job) => job.status)).toEqual(['completed']);
+    state.dispose();
+  });
+
   it('keeps bed mesh and manual Z actions consistent with object queries and deltas', () => {
     const state = new MockPrinterState('ready');
     const deltas: Array<Record<string, unknown>> = [];

@@ -218,6 +218,9 @@ name of the file being printed from its fleet status panel. See
 [plugin-api.md](plugin-api.md#fleet).
 Config publishes its editor and Klipper restart tags from a persistent overlay so
 they remain current while Fleet is closed.
+History publishes the latest finished print's outcome from its Fleet panel. Its
+failed tag includes cancelled and interrupted jobs; an active print does not hide
+the preceding finished outcome. These tags last only while Fleet is open.
 Core Widgets publishes a camera-stream failure tag from its Fleet camera panel;
 the checks and tag last only while Fleet is open, including with the panel hidden.
 

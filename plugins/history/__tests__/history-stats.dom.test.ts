@@ -55,6 +55,7 @@ function fakeApi(): PluginApi {
     theme: { current: 'dark' },
     onThemeChange: () => () => {},
     onLocaleChange: () => () => {},
+    fleet: { publish: () => {}, retract: () => {} },
     extensions: {
       list: () => [],
       resolve: () => ({ mode: 'replacement', original: true, active: [], options: [], conflict: false }),

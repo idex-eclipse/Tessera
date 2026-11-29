@@ -346,8 +346,12 @@ export function handleRpc(
       return { item: { path: dest } };
     }
     case 'server.history.list': {
-      const limit = typeof params.limit === 'number' && params.limit > 0 ? params.limit : state.history.length;
-      return { jobs: state.history.slice(0, limit), count: state.history.length };
+      // Match Moonraker's paging so Fleet can skip an active job without loading the full history.
+      const ordered = params.order === 'asc' ? [...state.history].reverse() : state.history;
+      const start = typeof params.start === 'number' && params.start > 0 ? Math.floor(params.start) : 0;
+      const limit = typeof params.limit === 'number' && params.limit > 0 ? Math.floor(params.limit) : ordered.length;
+      const jobs = ordered.slice(start, start + limit);
+      return { jobs, count: jobs.length };
     }
     case 'server.history.totals': {
       // Moonraker resets counters without erasing the job list.
