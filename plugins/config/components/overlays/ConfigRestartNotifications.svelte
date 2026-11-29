@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { usePluginApi } from '../../../../plugin-sdk/src/svelte/index';
   import { configRestartMonitor, type RestartAttempt } from '../../../shared/file-table/config-restart-monitor';
-  import { buildConfigFleetIndex } from '../../fleet-index';
+  import { buildConfigFleetIndex } from '../../lib/fleet-index';
   import { notifyConfigRestartFailure } from '../../notifications';
   import { editorSession } from '../../state/editor-session.svelte';
 

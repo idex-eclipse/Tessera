@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { RestartAttempt } from '../../shared/file-table/config-restart-monitor';
 import type { ConfigEditorSession } from '../state/editor-session.svelte';
-import { buildConfigFleetIndex, CONFIG_FLEET_TAGS } from '../fleet-index';
+import { buildConfigFleetIndex, CONFIG_FLEET_TAGS } from '../lib/fleet-index';
 
 /** Use a complete session shape so the filter follows the real editor contract. */
 function session(): ConfigEditorSession {

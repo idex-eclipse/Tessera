@@ -2,7 +2,7 @@ import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PluginApi } from '../../../plugin-sdk/src/types';
 import { configRestartMonitor } from '../../shared/file-table/config-restart-monitor';
-import { CONFIG_FLEET_TAGS } from '../fleet-index';
+import { CONFIG_FLEET_TAGS } from '../lib/fleet-index';
 import { editorSessions } from '../state/editor-session.svelte';
 import ConfigTestApi from './helpers/ConfigTestApi.svelte';
 

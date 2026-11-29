@@ -1,6 +1,11 @@
-import type { FleetIndexEntry, FleetTag } from '../../plugin-sdk/src/types';
-import type { RestartAttempt } from '../shared/file-table/config-restart-monitor';
-import type { ConfigEditorSession } from './state/editor-session.svelte';
+import type { FleetIndexEntry, FleetTag } from '../../../plugin-sdk/src/types';
+import type { RestartAttempt } from '../../shared/file-table/config-restart-monitor';
+
+/** Only the editor fields needed to project Fleet tags; pure lib code does not import state. */
+interface ConfigFleetSession {
+  tabs: ReadonlyArray<{ kind: 'text' | 'image'; readonly: boolean; content: string; saved: string }>;
+  restartAttempt?: { files: readonly unknown[] };
+}
 
 /** Config publishes only actionable per-printer state, never file contents or paths. */
 export const CONFIG_FLEET_TAGS = {
@@ -16,7 +21,7 @@ export const CONFIG_FLEET_TAGS = {
  * @returns An empty entry when this printer has no Config filter state.
  */
 export function buildConfigFleetIndex(
-  session: ConfigEditorSession,
+  session: ConfigFleetSession,
   attempt: RestartAttempt | null,
   restartNeeded: boolean,
 ): FleetIndexEntry {
