@@ -5,10 +5,9 @@ import type { WebcamItem } from '../data/use-cameras.svelte.ts';
 import {
   cameraFailuresFor,
   clearCameraFailures,
-  clearWidgetCameraObserver,
-  reportWidgetCameraStatus,
   setCameraFailures,
 } from '../data/camera-availability.svelte.ts';
+import { clearWidgetCameraObserver, reportWidgetCameraStatus } from '../../notifications.ts';
 
 const camera = { uid: 'cam-1', name: 'Front', enabled: true } as WebcamItem;
 const other = { uid: 'cam-2', name: 'Rear', enabled: true } as WebcamItem;

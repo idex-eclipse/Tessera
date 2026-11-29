@@ -1,5 +1,5 @@
-import type { WebcamItem } from '../data/use-cameras.svelte.ts';
-import { cameraKey } from '../data/camera-availability.svelte.ts';
+import type { WebcamItem } from './use-cameras.svelte.ts';
+import { cameraKey } from '../lib/camera-utils.ts';
 
 const PROBE_TIMEOUT_MS = 8000;
 const RETRY_FAILURE_MS = 10000;

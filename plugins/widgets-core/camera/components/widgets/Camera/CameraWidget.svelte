@@ -10,7 +10,8 @@
   import CameraDialog from '../../shared/CameraDialog.svelte';
   import CameraViewer from '../../shared/CameraViewer.svelte';
   import { useCameras } from '../../../data/use-cameras.svelte.ts';
-  import { cameraKey, clearWidgetCameraObserver, reportWidgetCameraStatus } from '../../../data/camera-availability.svelte.ts';
+  import { cameraKey } from '../../../lib/camera-utils.ts';
+  import { clearWidgetCameraObserver, reportWidgetCameraStatus } from '../../../../notifications.ts';
   import type { WebcamItem } from '../../../data/use-cameras.svelte.ts';
   import { swipeDirection } from '../../../lib/camera-utils';
 

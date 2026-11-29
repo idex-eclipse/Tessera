@@ -2,7 +2,8 @@
   import type { PluginApi } from '../../../../../plugin-sdk/src/types.ts';
   import { type WebcamItem, useCameras} from '../../data/use-cameras.svelte.ts';
   import { cameraFailuresFor, clearCameraFailures, setCameraFailures } from '../../data/camera-availability.svelte.ts';
-  import { startCameraProbes } from '../../lib/camera-probe.ts';
+  import { startCameraProbes } from '../../data/camera-probe.ts';
+  import { setFleetContribution } from '../../../fleet-contributions.ts';
 
   import { useWidget, useI18n } from '../../../../../plugin-sdk/src/svelte/index';
 
@@ -37,6 +38,7 @@
   }
 
   const store = useCameras(api, printerId);
+  const fleetSource = Symbol('camera');
 
   let selected = $state<string | null>(null);
 
@@ -85,19 +87,18 @@
     };
   });
 
-  // The Fleet index has one record per plugin and printer; camera owns this
-  // plugin's record and withdraws it as soon as its last failure clears.
+  // Camera's Fleet-scoped tag shares the plugin record with persistent filament tags.
   $effect(() => {
     if (cameraFailuresFor(printerId).length > 0) {
-      api.fleet.publish(printerId, {
+      setFleetContribution(api.fleet, printerId, fleetSource, {
         tags: [{ id: 'camera-stream-unavailable', labelKey: 'fleet.camera.streamUnavailable', icon: 'warning', order: 30 }],
         searchText: '',
       });
     } else {
-      api.fleet.retract(printerId);
+      setFleetContribution(api.fleet, printerId, fleetSource, null);
     }
   });
-  $effect(() => () => api.fleet.retract(printerId));
+  $effect(() => () => setFleetContribution(api.fleet, printerId, fleetSource, null));
 </script>
 
 <div class="fleet-camera">

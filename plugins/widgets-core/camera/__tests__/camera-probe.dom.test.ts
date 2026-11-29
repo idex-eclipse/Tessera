@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { WebcamItem } from '../data/use-cameras.svelte.ts';
-import { startCameraProbes } from '../lib/camera-probe.ts';
+import { startCameraProbes } from '../data/camera-probe.ts';
 
 const front = {
   uid: 'front', name: 'Front', service: 'mjpegstreamer', stream_url: '/front', snapshot_url: '/front/snapshot', enabled: true,
