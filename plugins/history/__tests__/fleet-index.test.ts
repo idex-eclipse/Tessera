@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildHistoryFleetIndex, HISTORY_FLEET_TAGS } from '../fleet-index';
+import { buildHistoryFleetIndex, HISTORY_FLEET_TAGS } from '../lib/fleet-index';
 
 describe('History Fleet index', () => {
   it('uses the newest finished print after an active entry', () => {

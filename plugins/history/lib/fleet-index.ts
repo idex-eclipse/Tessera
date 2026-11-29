@@ -1,5 +1,5 @@
-import type { FleetIndexEntry, FleetTag } from '../../plugin-sdk/src/types';
-import { isActiveHistoryStatus, isFailedHistoryStatus } from './lib/history-analysis';
+import type { FleetIndexEntry, FleetTag } from '../../../plugin-sdk/src/types';
+import { isActiveHistoryStatus, isFailedHistoryStatus } from './history-analysis';
 
 /** History publishes the latest finished job's outcome without exposing job details to the host. */
 export const HISTORY_FLEET_TAGS = {

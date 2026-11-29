@@ -6,7 +6,7 @@
   import FleetActionButton from '../../../shared/fleet-action-button.svelte';
   import FleetDialog from '../../../shared/fleet-dialog.svelte';
   import HistoryStats from '../page/HistoryStats.svelte';
-  import { buildHistoryFleetIndex } from '../../fleet-index.ts';
+  import { buildHistoryFleetIndex } from '../../lib/fleet-index.ts';
 
   /** The host injects the card printer so opening another card never uses the active tab. */
   let {
