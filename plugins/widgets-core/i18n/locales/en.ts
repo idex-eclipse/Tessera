@@ -348,6 +348,8 @@ export const en = {
       notReady: 'Filament sensor status unavailable',
       unknown: 'Unknown',
       runout: 'Filament lost on {printer}: {sensor}',
+      sensorDisabled: 'Filament sensor disabled',
+      notDetected: 'Filament not detected',
     },
     camera: {
       title: 'Camera',
