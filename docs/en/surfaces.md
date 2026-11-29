@@ -454,6 +454,11 @@ Fleet mode is a full-screen host drawer with a grid of cards for all printers.
   filament, including while the printer is idle. Its existing persistent monitor
   keeps these filters current while Fleet is closed; they disappear when Klipper
   is not ready. Both filters can apply to one printer with different sensors.
+- Bundled Core Widgets 3.6.0 adds **Queue is not empty**, **Queue has more than 3
+  jobs**, and **Queue is paused** filters. The Jobs Queue Fleet panel updates them
+  for its printer while Fleet is open, even when the panel or card is hidden.
+  The count covers waiting jobs only; pause can match an empty queue. Unknown or
+  unavailable queue status removes these filters, as does closing Fleet.
 - The panel's height follows its grid size; content that exceeds it scrolls inside
   the panel. A full-width (12-column) panel has a "Fit content height" checkbox in
   edit mode. When enabled, each printer card grows that panel to fit its own

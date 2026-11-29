@@ -71,6 +71,10 @@ describe('locales of the small widgets', () => {
       const f = flat(l);
       expect(f['widgets.jobQueue.unit.m']).toBeTruthy();
       expect(f['widgets.jobQueue.unit.s']).toBeTruthy();
+      // Fleet tags need labels in both bundled locales before the host can render them.
+      for (const key of ['nonEmpty', 'moreThanThree', 'paused']) {
+        expect(f[`fleet.jobQueue.${key}`]).toBeTruthy();
+      }
     }
   });
 

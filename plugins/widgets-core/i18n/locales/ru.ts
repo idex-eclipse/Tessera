@@ -345,6 +345,11 @@ cp: {
   },
 
   fleet: {
+    jobQueue: {
+      nonEmpty: 'Очередь не пуста',
+      moreThanThree: 'В очереди более 3 заданий',
+      paused: 'Очередь на паузе',
+    },
     filament: {
       notReady: 'Состояние датчиков филамента недоступно',
       unknown: 'Нет данных',

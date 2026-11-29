@@ -344,6 +344,11 @@ export const en = {
   },
 
   fleet: {
+    jobQueue: {
+      nonEmpty: 'Queue is not empty',
+      moreThanThree: 'Queue has more than 3 jobs',
+      paused: 'Queue is paused',
+    },
     filament: {
       notReady: 'Filament sensor status unavailable',
       unknown: 'Unknown',
