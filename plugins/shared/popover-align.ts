@@ -54,9 +54,13 @@ export function chipPopoverStyle(
 
   // «Начальный» край чипа — левый в LTR и правый в RTL; при выравнивании по концу наоборот.
   const anchorLeft = shouldAlignToEnd(rect, popover.width, viewport.width, rtl) === rtl;
+  // A flipped anchor can still overflow on a narrow viewport; clamp either
+  // coordinate after choosing the logical side of the chip.
+  const maxOffset = Math.max(VIEWPORT_MARGIN, viewport.width - popover.width - VIEWPORT_MARGIN);
+  const clamp = (value: number) => Math.min(maxOffset, Math.max(VIEWPORT_MARGIN, value));
   const horizontal = anchorLeft
-    ? `left: ${Math.max(VIEWPORT_MARGIN, rect.left)}px; right: auto;`
-    : `left: auto; right: ${Math.max(VIEWPORT_MARGIN, viewport.width - rect.right)}px;`;
+    ? `left: ${clamp(rect.left)}px; right: auto;`
+    : `left: auto; right: ${clamp(viewport.width - rect.right)}px;`;
 
   return `${vertical} ${horizontal}`;
 }

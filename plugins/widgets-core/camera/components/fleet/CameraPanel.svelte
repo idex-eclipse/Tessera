@@ -1,6 +1,8 @@
 <script lang="ts">
   import type { PluginApi } from '../../../../../plugin-sdk/src/types.ts';
   import { type WebcamItem, useCameras} from '../../data/use-cameras.svelte.ts';
+  import { cameraFailuresFor, clearCameraFailures, setCameraFailures } from '../../data/camera-availability.svelte.ts';
+  import { startCameraProbes } from '../../lib/camera-probe.ts';
 
   import { useWidget, useI18n } from '../../../../../plugin-sdk/src/svelte/index';
 
@@ -67,6 +69,35 @@
       snapshot_url: toAbsolute(c.snapshot_url),
     };
   });
+
+  // Fleet mounts hidden panels too. Probe all enabled cameras independently of
+  // the visible tab so filtering and Health still work when this panel is hidden.
+  $effect(() => {
+    const cameras = store.enabled.map((camera) => ({
+      ...camera,
+      stream_url: toAbsolute(camera.stream_url),
+      snapshot_url: toAbsolute(camera.snapshot_url),
+    }));
+    const stop = startCameraProbes(cameras, (failed) => setCameraFailures(printerId, failed));
+    return () => {
+      stop();
+      clearCameraFailures(printerId);
+    };
+  });
+
+  // The Fleet index has one record per plugin and printer; camera owns this
+  // plugin's record and withdraws it as soon as its last failure clears.
+  $effect(() => {
+    if (cameraFailuresFor(printerId).length > 0) {
+      api.fleet.publish(printerId, {
+        tags: [{ id: 'camera-stream-unavailable', labelKey: 'fleet.camera.streamUnavailable', icon: 'warning', order: 30 }],
+        searchText: '',
+      });
+    } else {
+      api.fleet.retract(printerId);
+    }
+  });
+  $effect(() => () => api.fleet.retract(printerId));
 </script>
 
 <div class="fleet-camera">

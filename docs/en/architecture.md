@@ -218,6 +218,8 @@ name of the file being printed from its fleet status panel. See
 [plugin-api.md](plugin-api.md#fleet).
 Config publishes its editor and Klipper restart tags from a persistent overlay so
 they remain current while Fleet is closed.
+Core Widgets publishes a camera-stream failure tag from its Fleet camera panel;
+the checks and tag last only while Fleet is open, including with the panel hidden.
 
 ## Notification center
 

@@ -265,6 +265,7 @@ export const en = {
       settings: 'Camera settings',
       noCameras: 'No cameras configured',
       offline: 'Camera is offline',
+      streamFailedNotification: 'Camera "{camera}" on {printer} is unavailable',
       add: 'Add camera',
       edit: 'Edit camera',
       delete: 'Delete camera',
@@ -351,6 +352,7 @@ export const en = {
     camera: {
       title: 'Camera',
       noCameras: 'No enabled webcams on this printer',
+      streamUnavailable: 'Camera stream unavailable',
     },
     position: {
       title: 'Tool Position',

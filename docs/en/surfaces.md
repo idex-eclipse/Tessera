@@ -440,6 +440,12 @@ Fleet mode is a full-screen host drawer with a grid of cards for all printers.
   must remain available while Fleet is closed; retract it when no tag remains.
 - Closing fleet = unmounting: subscriptions and streams are released. Cache what is
   expensive to re-create (at module level).
+- Bundled Core Widgets 3.4.0 checks every enabled camera while Fleet is open, even
+  when the camera panel is hidden. A failed stream adds the **Camera stream
+  unavailable** filter for that printer; recovery or closing Fleet removes it.
+  MJPEG, snapshots and HLS are checked. `iframe` and WebRTC remain unknown because
+  the built-in player cannot reliably verify them. Hidden panels remain mounted
+  even when a card has no visible panels, so Fleet-scoped checks continue.
 - The panel's height follows its grid size; content that exceeds it scrolls inside
   the panel. A full-width (12-column) panel has a "Fit content height" checkbox in
   edit mode. When enabled, each printer card grows that panel to fit its own
@@ -776,6 +782,11 @@ during printing or pause raises a critical notification, and Fleet Health stays 
 the sensor recovers or is disabled. A runout already present when the UI connects colors the
 indicator without replaying a notification. The monitor stays active when Fleet is closed.
 
+Bundled Core Widgets 3.4.0 contributes a camera section while Fleet is open. It
+lists enabled cameras whose streams failed a browser media check and reports one
+`warn` issue per failed camera. The section renders nothing when no camera has a
+confirmed failure. It uses the same results as the Fleet camera filter.
+
 Bundled Calibrations 4.2.0 contributes a heaters section. It lists the card printer's active
 heater deviation alerts — a sustained gap between temperature and target that usually means the
 PID coefficients need re-tuning — and reports a critical summary while any alert is active.
@@ -1057,6 +1068,10 @@ accordion sections of the widget.
 button is shown while the extension is enabled, even when no camera or external service is
 configured. The live camera is selected by default; the choice lasts for the current session
 per printer. A removed extension returns the widget to the live camera.
+The built-in live player on the active printer reports one `error` notification
+when its selected camera stream fails. Retries are silent until a successful frame
+rearms the alert; a later failure reports again. Extension-provided players do not
+report their status through the built-in player.
 
 Not extensible on purpose: chips as a whole, fleet panels (the host gives them the printer id
 and the plugin settings are still bound to the active printer), the Macros groups and the

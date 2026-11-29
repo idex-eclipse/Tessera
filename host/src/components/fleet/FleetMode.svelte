@@ -510,12 +510,10 @@
           <div class="fleet-card-body" class:editing={editMode}>
             {#if !cardLayout.some((item) => item.visible)}
               <p class="fleet-card-empty">{i18n.t('fleet.noPanels')}</p>
-            {:else}
-              <!--
-                Stable registry iteration keeps custom elements connected while
-                their CSS grid coordinates change on every card.
-              -->
-              {#each registryPanels as panel (keyOf(panel))}
+            {/if}
+            <!-- Keep hidden panels mounted, even when all are hidden, so Fleet-scoped
+                 monitors continue to feed filters and Health without rendering tiles. -->
+            {#each registryPanels as panel (keyOf(panel))}
                 {@const baseInfo = cardLayout.find((item) => fleetPanelKey(item) === keyOf(panel))}
                 {@const info = cardMap.get(keyOf(panel))}
                 {@const hidden = info ? !info.visible : false}
@@ -576,8 +574,7 @@
                     </div>
                   {/if}
                 </div>
-              {/each}
-            {/if}
+            {/each}
           </div>
         </div>
       {/each}

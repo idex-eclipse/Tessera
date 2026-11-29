@@ -1,4 +1,4 @@
-import type { PrinterPanelContribution, WidgetContribution, ExtensionPointDecl } from '../../../plugin-sdk/src/types';
+import type { PrinterPanelContribution, WidgetContribution, ExtensionPointDecl, ExtensionContribution } from '../../../plugin-sdk/src/types';
 
 export const cameraWidgets: WidgetContribution[] = [
   {
@@ -17,6 +17,18 @@ export const cameraFleet: PrinterPanelContribution[] = [
     id: 'fleet-camera',
     element: 'mpu-core-widgets-fleet-camera',
     titleKey: 'fleet.camera.title',
+  },
+];
+
+/** Adds failed camera streams to System's Fleet Health at warning severity. */
+export const cameraHealthExtensions: ExtensionContribution[] = [
+  {
+    point: '@core/system#fleet-health-sections',
+    kind: 'element',
+    version: 1,
+    id: 'camera-health',
+    titleKey: 'widgets.camera.title',
+    element: 'mpu-core-widgets-fleet-camera-health',
   },
 ];
 

@@ -93,6 +93,8 @@ defineMpuElement('mpu-widgets-camera', CameraWidget);
 defineMpuElement('mpu-widgets-camera-header', CameraHeader);
 import FleetCameraPanel from './camera/components/fleet/CameraPanel.svelte';
 defineMpuElement('mpu-core-widgets-fleet-camera', FleetCameraPanel);
+import CameraHealthSection from './camera/components/fleet/CameraHealthSection.svelte';
+defineMpuElement('mpu-core-widgets-fleet-camera-health', CameraHealthSection);
 
 
 /** FILAMENT SENSORS */
