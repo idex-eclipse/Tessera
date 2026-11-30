@@ -199,7 +199,7 @@
   }
 
   .jq-idx {
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-xs);
     color: var(--text-muted);
     width: 20px;
@@ -214,7 +214,7 @@
     text-align: start;
     flex: 1;
     min-width: 0;
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-sm);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -222,7 +222,7 @@
   }
 
   .jq-time {
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-xs);
     color: var(--text-muted);
     flex-shrink: 0;

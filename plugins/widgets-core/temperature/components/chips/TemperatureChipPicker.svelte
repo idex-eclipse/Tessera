@@ -83,7 +83,7 @@
   }
   .picker-item:hover { background: var(--bg-surface-hover); }
   .picker-name { font-weight: 600; color: var(--text-primary); }
-  .picker-kind { font-family: monospace; font-size: var(--font-size-sm); color: var(--text-muted); }
+  .picker-kind { font-family: var(--font-mono); font-size: var(--font-size-sm); color: var(--text-muted); }
   .picker-empty {
     color: var(--text-muted);
     font-size: var(--font-size-sm);

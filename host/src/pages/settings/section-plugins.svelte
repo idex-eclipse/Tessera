@@ -536,7 +536,7 @@
   .plugin-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); padding: var(--space-sm) var(--space-md); border: 1px solid var(--border-color); border-radius: var(--radius-md); }
   .plugin-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
   .plugin-name { font-weight: 600; }
-  .plugin-meta { color: var(--text-muted); font-size: var(--font-size-sm); font-family: monospace; overflow: hidden; text-overflow: ellipsis; }
+  .plugin-meta { color: var(--text-muted); font-size: var(--font-size-sm); font-family: var(--font-mono); overflow: hidden; text-overflow: ellipsis; }
   .plugin-actions { display: flex; gap: var(--space-sm); flex-shrink: 0; }
   .badge { padding: 2px var(--space-sm); border-radius: var(--radius-sm); background: var(--bg-surface-active); color: var(--accent); font-size: var(--font-size-sm); }
   .dialog-backdrop { position: fixed; inset: 0; background: var(--bg-overlay); z-index: 300; }

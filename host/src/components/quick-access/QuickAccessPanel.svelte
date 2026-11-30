@@ -668,7 +668,7 @@
   /* Provider/type ids can be very long: keep them on one line and truncate instead of
      wrapping, so the chip stays within the 240px cap. */
   .qa-ghost-sub {
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-sm);
     white-space: nowrap;
     overflow: hidden;

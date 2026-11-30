@@ -1205,7 +1205,7 @@ let {
         border:none;
         background:transparent;
         color:var(--accent);
-        font-family:monospace;
+        font-family: var(--font-mono);
         font-size:var(--font-size-sm);
         cursor:pointer;
         padding:2px var(--space-xs);
@@ -1228,7 +1228,7 @@ let {
         overflow-wrap: anywhere;
     }
     .restart-panel-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-xs) var(--space-sm); }
-    .restart-panel-head code { font-family: monospace; unicode-bidi: isolate; overflow-wrap: anywhere; }
+    .restart-panel-head code { font-family: var(--font-mono); unicode-bidi: isolate; overflow-wrap: anywhere; }
     .restart-panel p { margin-block: var(--space-xs); }
     .restart-actions { display: flex; flex-wrap: wrap; gap: var(--space-xs); margin-block-start: var(--space-xs); }
     .restart-actions .btn { min-height: 36px; padding: var(--space-xs) var(--space-sm); border: 1px solid var(--border-color); border-radius: var(--radius-sm); background: var(--bg-surface); color: var(--text-primary); cursor: pointer; }
@@ -1307,7 +1307,7 @@ let {
         gap:var(--space-sm);
     }
     .td-name .cell { 
-        font-family:monospace;
+        font-family: var(--font-mono);
         word-break:keep-all;
     }
     .file-ico { 

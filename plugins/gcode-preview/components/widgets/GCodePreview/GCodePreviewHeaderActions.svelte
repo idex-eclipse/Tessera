@@ -199,7 +199,7 @@
     background: transparent;
     color: var(--text-primary);
     font-size: var(--font-size-sm);
-    font-family: monospace;
+    font-family: var(--font-mono);
     text-align: start;
     cursor: pointer;
   }

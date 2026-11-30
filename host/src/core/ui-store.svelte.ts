@@ -185,6 +185,7 @@ export function createUiStore(
       loadedFace = null;
       loadedDataUrl = null;
       document.documentElement.style.removeProperty('--font-family');
+      document.documentElement.style.removeProperty('--font-mono');
       return;
     }
     if (font.dataUrl === loadedDataUrl) return;
@@ -196,13 +197,25 @@ export function createUiStore(
       document.fonts.add(face);
       loadedFace = face;
       loadedDataUrl = font.dataUrl;
-      document.documentElement.style.setProperty('--font-family', "'Tessera Custom', sans-serif");
+      // Keep full fallback stacks after the custom face: glyphs missing from
+      // the uploaded font (arrows, CJK, ...) then render in a system font
+      // instead of disappearing. Both tokens must lead with 'Tessera Custom'
+      // so monospace contexts (console, chips, editors) follow the override.
+      document.documentElement.style.setProperty(
+        '--font-family',
+        "'Tessera Custom', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif",
+      );
+      document.documentElement.style.setProperty(
+        '--font-mono',
+        "'Tessera Custom', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
+      );
     } catch {
       if (revision === fontRevision) {
         if (loadedFace) document.fonts.delete(loadedFace);
         loadedFace = null;
         loadedDataUrl = null;
         document.documentElement.style.removeProperty('--font-family');
+        document.documentElement.style.removeProperty('--font-mono');
       }
     }
   }

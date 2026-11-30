@@ -251,7 +251,7 @@
     margin-inline-start: auto;
     direction: ltr;
     flex-shrink: 0;
-    font-family: ui-monospace, monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-md);
     font-weight: 600;
     color: var(--heat);

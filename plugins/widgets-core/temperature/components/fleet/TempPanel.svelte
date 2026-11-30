@@ -89,7 +89,7 @@
   .ft-cur {
     font-size: var(--font-size-md);
     font-weight: 700;
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
     color: var(--text-primary);
     flex-shrink: 0;
@@ -98,7 +98,7 @@
 
   .ft-target {
     font-size: var(--font-size-sm);
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
     color: var(--text-muted);
     flex-shrink: 0;

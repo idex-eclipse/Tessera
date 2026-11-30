@@ -155,7 +155,7 @@
     border-radius: var(--radius-sm); display: flex; flex-direction: column; gap: var(--space-xs);
   }
   .live-row { display: flex; justify-content: space-between; font-size: var(--font-size-sm); color: var(--text-secondary); }
-  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .mono { font-family: var(--font-mono); }
   .results-title { font-size: var(--font-size-sm); font-weight: 600; color: var(--text-secondary); margin: 0; }
   .cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-xs); }
   .card {

@@ -165,6 +165,8 @@ What matters here:
 - Data from Moonraker and user input (printer name, file names, console output)
   must be inserted as text (`textContent`), not through `innerHTML`.
 - Colors and spacing are theme CSS variables (see [i18n-and-theming.md](i18n-and-theming.md)).
+- Monospace text (console output, codes, meta values) uses `var(--font-mono)`, never a
+  hardcoded `monospace`, so the user's custom font applies there too.
 
 ---
 

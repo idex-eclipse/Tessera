@@ -251,7 +251,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-sm);
     font-weight: 600;
     color: var(--text-primary);
@@ -285,7 +285,7 @@
   .iv-btn-text {
     width: auto;
     padding: 0 var(--space-xs);
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-xs);
     font-weight: 700;
   }
@@ -293,7 +293,7 @@
   .iv-zoom {
     min-width: 44px;
     text-align: center;
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-xs);
     color: var(--text-muted);
   }

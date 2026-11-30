@@ -421,7 +421,7 @@
 
   .row-sub {
     font-size: var(--font-size-xs);
-    font-family: monospace;
+    font-family: var(--font-mono);
     color: var(--text-muted);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -552,7 +552,7 @@
 
   .kv .v {
     color: var(--text-primary);
-    font-family: monospace;
+    font-family: var(--font-mono);
     word-break: break-all;
   }
 
@@ -599,7 +599,7 @@
     border: 1px solid var(--border-color);
     border-radius: 999px;
     font-size: var(--font-size-xs);
-    font-family: monospace;
+    font-family: var(--font-mono);
     color: var(--text-primary);
   }
 
@@ -624,7 +624,7 @@
   }
 
   .commit-sha {
-    font-family: monospace;
+    font-family: var(--font-mono);
     color: var(--accent);
     font-size: var(--font-size-xs);
   }
@@ -649,7 +649,7 @@
 
   .commit-body {
     margin: var(--space-xs) 0 0;
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-xs);
     color: var(--text-secondary);
     white-space: pre-wrap;
@@ -676,7 +676,7 @@
     overflow-y: auto;
     padding: var(--space-sm) var(--space-md);
     background: var(--bg-app);
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-xs-plus);
     line-height: 1.5;
     color: var(--text-secondary);

@@ -894,7 +894,7 @@
     background: var(--bg-surface);
     color: var(--text-secondary);
     font-size: var(--font-size-sm);
-    font-family: monospace;
+    font-family: var(--font-mono);
     cursor: pointer;
   }
 
@@ -1047,7 +1047,7 @@
     padding: 0;
     flex-shrink: 0;
     font-size: var(--font-size-sm);
-    font-family: monospace;
+    font-family: var(--font-mono);
     margin-top: 8px
   }
 
@@ -1182,7 +1182,7 @@
     border-radius: var(--radius-sm);
     background: var(--bg-surface-hover);
     color: var(--text-secondary);
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-sm);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1229,7 +1229,7 @@
     background: transparent;
     color: var(--text-primary);
     font-size: var(--font-size-sm);
-    font-family: monospace;
+    font-family: var(--font-mono);
     text-align: start;
     cursor: pointer;
   }

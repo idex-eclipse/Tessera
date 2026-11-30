@@ -139,7 +139,7 @@
   .row { display: flex; align-items: center; gap: var(--space-md); flex-wrap: wrap; }
   .hint { margin: 0; font-size: var(--font-size-sm); color: var(--text-muted); }
   .hint.warn { color: var(--warning); }
-  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .mono { font-family: var(--font-mono); }
   .chip {
     padding: 1px 8px; border-radius: 999px; background: var(--bg-surface-hover);
     border: 1px solid var(--border-color); font-size: var(--font-size-sm); color: var(--text-secondary);
@@ -188,7 +188,7 @@
     margin: 0; direction: ltr; text-align: start; max-height: 140px; overflow-y: auto; padding: var(--space-sm);
     background: var(--bg-surface-hover); border: 1px solid var(--border-color);
     border-radius: var(--radius-sm);
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-xs); color: var(--text-secondary);
     white-space: pre-wrap; word-break: break-word;
   }

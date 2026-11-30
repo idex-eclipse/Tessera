@@ -148,7 +148,7 @@
   .vlabel { color: var(--text-secondary); font-size: var(--font-size-sm); white-space: nowrap; }
   .vvalue { font-size: var(--font-size-md); font-weight: 600; color: var(--text-primary); }
   .vvalue.active { color: var(--accent); }
-  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .mono { font-family: var(--font-mono); }
   .hint { margin: 0; color: var(--warning); font-size: var(--font-size-sm); }
 
   .controls { display: flex; flex-direction: column; gap: var(--space-xs); }
@@ -170,7 +170,7 @@
     border-radius: var(--radius-sm);
     background: transparent;
     color: var(--text-secondary);
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-sm);
     cursor: pointer;
     transition: background var(--transition-fast);

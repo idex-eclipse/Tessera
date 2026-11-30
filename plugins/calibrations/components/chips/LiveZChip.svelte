@@ -207,14 +207,14 @@
   .body { display: flex; flex-direction: column; justify-content: space-between; gap: 2px; min-width: 0; flex: 1; }
   .top { display: flex; align-items: baseline; gap: 6px; min-width: 0; font-weight: 600; }
   .label { font-size: var(--font-size-lg); color: var(--accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
-  .badge { font-family: ui-monospace, monospace; font-size: var(--font-size-sm); color: var(--text-muted); flex-shrink: 0; }
+  .badge { font-family: var(--font-mono); font-size: var(--font-size-sm); color: var(--text-muted); flex-shrink: 0; }
 
   .bottom { display: flex; align-items: center; gap: 6px; }
   .kind { display: flex; line-height: 0; color: var(--text-muted); opacity: 0.55; flex-shrink: 0; }
   .kind.active { color: var(--accent); }
   .value {
     margin-inline-start: auto; flex-shrink: 0;
-    font-family: ui-monospace, monospace; font-size: var(--font-size-lg); font-weight: 700;
+    font-family: var(--font-mono); font-size: var(--font-size-lg); font-weight: 700;
     color: var(--text-primary); font-variant-numeric: tabular-nums; line-height: 1;
   }
 
@@ -238,7 +238,7 @@
     padding: var(--space-xs);
     border: 1px solid var(--border-color); border-radius: var(--radius-sm);
     background: transparent; color: var(--text-secondary);
-    font-family: monospace; font-size: var(--font-size-sm); cursor: pointer;
+    font-family: var(--font-mono); font-size: var(--font-size-sm); cursor: pointer;
     transition: background var(--transition-fast);
   }
   .cell:hover:not(:disabled) { background: var(--bg-surface-hover); }

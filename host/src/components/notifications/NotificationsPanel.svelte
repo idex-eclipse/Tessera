@@ -477,7 +477,7 @@
     border-radius: var(--radius-sm);
     background: var(--bg-app, var(--bg-surface));
     color: var(--text-primary);
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-sm);
   }
 
@@ -594,7 +594,7 @@
   }
 
   .notif .time {
-    font-family: monospace;
+    font-family: var(--font-mono);
     flex-shrink: 0;
     unicode-bidi: isolate;
   }
@@ -606,7 +606,7 @@
     line-height: 1.4;
     white-space: pre-wrap;
     word-break: break-word;
-    font-family: monospace;
+    font-family: var(--font-mono);
   }
 
   /* Keep the count beside severity even when message text wraps in RTL. */

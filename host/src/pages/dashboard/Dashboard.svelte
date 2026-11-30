@@ -510,7 +510,7 @@
   .layout-card-meta {
     color: var(--text-muted);
     font-size: var(--font-size-sm);
-    font-family: monospace;
+    font-family: var(--font-mono);
   }
 
   .size-badge {
@@ -520,7 +520,7 @@
     align-items: center;
     justify-content: center;
     pointer-events: none;
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-xl);
     font-weight: 600;
     color: var(--text-muted);

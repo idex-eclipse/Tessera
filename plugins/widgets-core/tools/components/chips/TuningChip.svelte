@@ -456,7 +456,7 @@
   }
 
   .sub {
-    font-family: ui-monospace, monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-sm);
     color: var(--text-muted);
     flex-shrink: 0;
@@ -481,7 +481,7 @@
   .value {
     margin-inline-start: auto;
     flex-shrink: 0;
-    font-family: ui-monospace, monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-lg);
     font-weight: 700;
     color: var(--text-primary);
@@ -550,7 +550,7 @@
     border-radius: var(--radius-sm);
     background: var(--bg-surface);
     color: var(--text-primary);
-    font-family: ui-monospace, monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-sm);
   }
   
@@ -565,7 +565,7 @@
     padding: var(--space-xs);
     background: var(--bg-surface-hover-no-override);
     border-radius: var(--radius-sm);
-    font-family: ui-monospace, monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-sm);
     color: var(--text-secondary);
     white-space: pre-wrap;

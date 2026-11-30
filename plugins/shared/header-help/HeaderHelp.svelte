@@ -175,7 +175,7 @@
   }
 
   .help-body :global(code) {
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-xs);
     padding: 1px 4px;
     border-radius: 3px;

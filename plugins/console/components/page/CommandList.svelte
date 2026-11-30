@@ -138,7 +138,7 @@
     border: 1px solid var(--border-color);
     border-radius: var(--radius-sm);
     color: var(--text-primary);
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-sm);
     text-align: start;
     cursor: pointer;

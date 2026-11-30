@@ -238,7 +238,7 @@
   }
 
   .fs-value.mono {
-    font-family: var(--font-mono, monospace);
+    font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
   }
 

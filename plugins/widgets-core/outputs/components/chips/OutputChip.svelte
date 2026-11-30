@@ -296,7 +296,7 @@
   .state-text {
     margin-inline-start: auto;
     flex-shrink: 0;
-    font-family: ui-monospace, monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-lg);
     font-weight: 700;
     line-height: 1;

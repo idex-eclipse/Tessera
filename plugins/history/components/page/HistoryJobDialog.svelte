@@ -392,7 +392,7 @@
   h2 { font-size: var(--font-size-lg); }
   h3 { font-size: var(--font-size-md); }
   /* File paths are inherently LTR and must not reorder inside an RTL heading. */
-  .filename { direction: ltr; unicode-bidi: isolate; overflow-wrap: anywhere; color: var(--text-secondary); font-family: monospace; }
+  .filename { direction: ltr; unicode-bidi: isolate; overflow-wrap: anywhere; color: var(--text-secondary); font-family: var(--font-mono); }
   .icon-button { display: grid; place-items: center; flex: 0 0 40px; width: 40px; height: 40px; border: none; border-radius: var(--radius-md); background: transparent; color: var(--text-muted); cursor: pointer; }
   .icon-button:hover { background: var(--bg-surface-hover); color: var(--text-primary); }
   .dialog-body { min-height: 0; overflow-y: auto; padding: var(--space-lg); display: grid; gap: var(--space-md); }

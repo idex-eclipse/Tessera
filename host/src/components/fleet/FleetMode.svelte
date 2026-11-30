@@ -809,7 +809,7 @@
   .fleet-card-missing {
     color: var(--text-muted);
     font-size: var(--font-size-xs);
-    font-family: monospace;
+    font-family: var(--font-mono);
     padding: var(--space-sm);
     border: 1px dashed var(--border-color);
     border-radius: var(--radius-sm);
@@ -1004,7 +1004,7 @@
     flex-wrap: wrap;
   }
   .editor-plugin {
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-xs);
     color: var(--text-muted);
     overflow: hidden;

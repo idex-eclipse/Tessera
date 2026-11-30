@@ -151,7 +151,7 @@
   .ext-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); flex-wrap: wrap; }
   .ext-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
   .ext-title { font-weight: 600; }
-  .ext-meta { color: var(--text-muted); font-size: var(--font-size-sm); font-family: monospace; overflow-wrap: anywhere; }
+  .ext-meta { color: var(--text-muted); font-size: var(--font-size-sm); font-family: var(--font-mono); overflow-wrap: anywhere; }
   .ext-meta.warn { color: var(--warning); }
   .ext-actions { display: flex; align-items: center; gap: var(--space-sm); flex-wrap: wrap; }
   .ext-items { margin: 0; padding-inline-start: var(--space-md); display: flex; flex-direction: column; gap: 2px; font-size: var(--font-size-sm); }

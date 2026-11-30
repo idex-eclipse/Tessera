@@ -262,7 +262,7 @@
     border-radius: var(--radius-sm);
     cursor: pointer;
     text-align: start;
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-sm);
   }
 
@@ -298,7 +298,7 @@
     border-radius: var(--radius-md);
     background: var(--bg-surface);
     color: var(--text-primary);
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-md);
   }
 
@@ -334,7 +334,7 @@
     border-radius: 999px;
     background: var(--bg-surface-hover);
     font-size: var(--font-size-sm);
-    font-family: monospace;
+    font-family: var(--font-mono);
   }
 
   .param-chip.req {

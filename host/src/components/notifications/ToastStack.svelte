@@ -205,7 +205,7 @@
   }
 
   .time {
-    font-family: monospace;
+    font-family: var(--font-mono);
     flex-shrink: 0;
     margin-inline-start: auto;
   }

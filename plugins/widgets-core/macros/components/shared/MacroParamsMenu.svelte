@@ -134,7 +134,7 @@
   }
 
   .mpm-title {
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-sm);
     font-weight: 600;
     color: var(--text-primary);
@@ -155,7 +155,7 @@
     gap: var(--space-xs);
     font-size: var(--font-size-sm);
     color: var(--text-secondary);
-    font-family: monospace;
+    font-family: var(--font-mono);
   }
 
   .mpm-type {
@@ -175,7 +175,7 @@
     background: var(--bg-app);
     color: var(--text-primary);
     font-size: var(--font-size-sm);
-    font-family: monospace;
+    font-family: var(--font-mono);
   }
 
   .mpm-input:focus { outline: none; border-color: var(--border-focus); }

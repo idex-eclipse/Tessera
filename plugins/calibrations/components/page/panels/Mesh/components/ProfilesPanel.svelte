@@ -158,7 +158,7 @@
   }
 
   .name {
-    font-family: monospace;
+    font-family: var(--font-mono);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -173,7 +173,7 @@
   }
 
   .col-num {
-    font-family: monospace;
+    font-family: var(--font-mono);
     color: var(--text-secondary);
     white-space: nowrap;
   }

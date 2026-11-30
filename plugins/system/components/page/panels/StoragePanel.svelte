@@ -106,7 +106,7 @@
     background: transparent;
     color: var(--text-secondary);
     font-size: var(--font-size-sm);
-    font-family: monospace;
+    font-family: var(--font-mono);
     cursor: pointer;
     transition: all var(--transition-fast);
   }
@@ -144,7 +144,7 @@
 
   .usage-text {
     font-size: var(--font-size-sm);
-    font-family: monospace;
+    font-family: var(--font-mono);
     color: var(--text-secondary);
     white-space: nowrap;
   }
@@ -161,7 +161,7 @@
   }
 
   .folder-size {
-    font-family: monospace;
+    font-family: var(--font-mono);
     color: var(--text-primary);
   }
 </style>

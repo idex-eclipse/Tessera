@@ -290,7 +290,7 @@
 
   .refs-row { display: flex; align-items: center; gap: var(--space-md); flex-wrap: wrap; }
   .ref { font-size: var(--font-size-sm); color: var(--text-muted); }
-  .ref b { color: var(--text-secondary); font-weight: 600; font-family: monospace; }
+  .ref b { color: var(--text-secondary); font-weight: 600; font-family: var(--font-mono); }
 
   .field { display: flex; flex-direction: column; gap: var(--space-xs); }
   .label { font-size: var(--font-size-sm); color: var(--text-secondary); }
@@ -346,7 +346,7 @@
     padding: var(--space-sm) var(--space-md); border: 1px dashed var(--accent);
     border-radius: var(--radius-sm); background: color-mix(in srgb, var(--accent) 8%, transparent);
   }
-  .session-chip { color: var(--accent); font-size: var(--font-size-sm); font-weight: 600; font-family: monospace; }
+  .session-chip { color: var(--accent); font-size: var(--font-size-sm); font-weight: 600; font-family: var(--font-mono); }
   .session-hint { color: var(--text-muted); font-size: var(--font-size-sm); }
 
   .acc-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-xs); }
@@ -363,8 +363,8 @@
   .log pre {
     margin: 0; direction: ltr; text-align: start; max-height: 140px; overflow-y: auto; padding: var(--space-sm);
     background: var(--bg-surface-hover-no-override); border: 1px solid var(--border-color);
-    border-radius: var(--radius-sm); font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    border-radius: var(--radius-sm); font-family: var(--font-mono);
     font-size: var(--font-size-xs); color: var(--text-secondary); white-space: pre-wrap; word-break: break-word;
   }
-  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .mono { font-family: var(--font-mono); }
 </style>

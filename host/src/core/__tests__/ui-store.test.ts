@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { createSettingsStore } from '../settings-store.svelte.ts';
 import { createUiStore } from '../ui-store.svelte.ts';
@@ -96,6 +96,56 @@ describe('ui-store / theme', () => {
 
     ui.toggleTheme();
     expect(ui.theme).toBe('light');
+  });
+});
+
+describe('ui-store / custom font', () => {
+  it('drives both font tokens from the uploaded font and clears them on reset', async () => {
+    const storage = new MemoryStorage();
+    const settings = createSettingsStore({ storage });
+    const doc = createFakeDocument();
+
+    /**
+     * applyFont() intentionally uses the global document / FontFace (it must
+     * reach document.fonts), so stub both with fakes wired to the same
+     * documentElement the store writes its CSS variables to.
+     */
+    const faces = new Set<unknown>();
+    vi.stubGlobal('document', {
+      ...doc,
+      fonts: {
+        add(face: unknown): void { faces.add(face); },
+        delete(face: unknown): void { faces.delete(face); },
+      },
+    });
+    vi.stubGlobal('FontFace', class {
+      constructor(
+        public name: string,
+        public src: string,
+      ) {}
+      async load(): Promise<this> { return this; }
+    });
+
+    const ui = createUiStore(settings, { applyDom: true, document: doc });
+    const dataUrl = 'data:font/woff2;base64,d09GMgABAAAA';
+
+    await ui.setCustomFont({ name: 'Test Font', dataUrl });
+
+    // The custom face leads both tokens so monospace contexts follow it too,
+    // while fallback stacks keep glyphs missing from the uploaded font alive.
+    expect(doc.styles['--font-family']).toBe(
+      "'Tessera Custom', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif",
+    );
+    expect(doc.styles['--font-mono']).toBe(
+      "'Tessera Custom', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
+    );
+
+    await ui.setCustomFont(null);
+
+    expect(doc.styles['--font-family']).toBeUndefined();
+    expect(doc.styles['--font-mono']).toBeUndefined();
+
+    vi.unstubAllGlobals();
   });
 });
 

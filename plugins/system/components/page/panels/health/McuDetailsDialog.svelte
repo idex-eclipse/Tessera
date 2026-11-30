@@ -90,7 +90,7 @@
   .dlg-title {
     flex: 1;
     min-width: 0;
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-weight: 600;
     color: var(--text-primary);
     overflow: hidden;

@@ -239,7 +239,7 @@
   }
 
   .screw-name {
-    font-family: monospace;
+    font-family: var(--font-mono);
   }
 
   .base-badge {
@@ -253,7 +253,7 @@
   }
 
   .col-num {
-    font-family: monospace;
+    font-family: var(--font-mono);
     color: var(--text-secondary);
     white-space: nowrap;
   }
@@ -278,7 +278,7 @@
   .sign.ccw { background: #61afef; }
 
   .adjust {
-    font-family: monospace;
+    font-family: var(--font-mono);
   }
 
   .hint {

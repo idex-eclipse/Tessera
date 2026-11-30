@@ -342,7 +342,7 @@
     align-items: center;
     gap: var(--space-xs);
     font-size: var(--font-size-sm);
-    font-family: monospace;
+    font-family: var(--font-mono);
     color: var(--text-primary);
     cursor: pointer;
   }
@@ -382,7 +382,7 @@
   .direct-axis-field .mpu-input {
     text-transform: uppercase;
     text-align: center;
-    font-family: monospace;
+    font-family: var(--font-mono);
     max-width: 56px;
   }
 </style>

@@ -1099,7 +1099,7 @@
   }
 
   .up-text {
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-sm);
     color: var(--text-secondary);
     min-width: 38px;

@@ -153,14 +153,14 @@
   .help-titles { display: flex; flex-direction: column; min-width: 0; }
 
   .help-name {
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-md);
     font-weight: 600;
     word-break: break-all;
   }
 
   .help-sub {
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-xs);
     color: var(--text-muted);
     word-break: break-all;
@@ -203,7 +203,7 @@
     padding: 0 3px;
     border-radius: 3px;
     background: var(--bg-surface-hover);
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-size: 0.95em;
   }
 
@@ -217,7 +217,7 @@
     border: 1px solid var(--border-color);
     border-radius: var(--radius-sm);
     background: var(--bg-app, var(--bg-surface-hover));
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-xs-plus);
     line-height: 1.45;
     white-space: pre;
@@ -234,7 +234,7 @@
     text-align: center;
   }
 
-  .help-err { font-family: monospace; font-size: var(--font-size-xs); word-break: break-word; }
+  .help-err { font-family: var(--font-mono); font-size: var(--font-size-xs); word-break: break-word; }
 
   .help-retry {
     padding: var(--space-xs) var(--space-md);

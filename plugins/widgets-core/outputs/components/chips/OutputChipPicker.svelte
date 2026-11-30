@@ -88,6 +88,6 @@
   }
   .picker-item:hover { background: var(--bg-surface-hover); }
   .picker-name { font-weight: 600; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .picker-kind { font-family: monospace; font-size: var(--font-size-sm); color: var(--text-muted); flex-shrink: 0; }
+  .picker-kind { font-family: var(--font-mono); font-size: var(--font-size-sm); color: var(--text-muted); flex-shrink: 0; }
   .picker-empty { color: var(--text-muted); font-size: var(--font-size-sm); padding: var(--space-sm); text-align: center; }
 </style>

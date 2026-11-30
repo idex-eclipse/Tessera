@@ -533,7 +533,7 @@
   .stat {
     font-size: var(--font-size-sm);
     color: var(--text-primary);
-    font-family: monospace;
+    font-family: var(--font-mono);
   }
 
   .stat-label {
@@ -569,7 +569,7 @@
   }
 
   .scale-value {
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-sm);
     color: var(--text-primary);
     min-width: 52px;
