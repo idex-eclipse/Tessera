@@ -50,7 +50,7 @@
   class="toast-stack"
   style:inset-inline-end="{rightOffset}px"
   aria-live="polite"
-  aria-relevant="additions"
+  aria-relevant="additions text"
 >
   {#if center.activeToasts.length > 1}
     <button class="hide-all" onclick={() => center.hideAllToasts()}>
@@ -95,6 +95,14 @@
         <button class="toast-body" onclick={() => onToastClick(n)}>
           {n.text}
         </button>
+        {#if n.count > 1}
+          <span
+            class="repeat-count"
+            role="img"
+            aria-label={ctx.i18n.t('notifications.repeatCount', { count: n.count })}
+            dir="ltr"
+          >×{n.count}</span>
+        {/if}
         <NotificationActions
           pluginId={n.pluginId}
           actions={n.actions}
@@ -241,6 +249,18 @@
 
   .toast-body:hover {
     color: var(--accent);
+  }
+
+  /* Isolate the number so its multiplication sign stays beside it in RTL and narrow toasts. */
+  .repeat-count {
+    display: inline-block;
+    margin-inline-start: var(--space-xs);
+    padding-inline: var(--space-xs);
+    border-radius: var(--radius-sm);
+    background: var(--bg-surface-active);
+    color: var(--text-primary);
+    white-space: nowrap;
+    unicode-bidi: isolate;
   }
 
   @keyframes toast-in {
