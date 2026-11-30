@@ -413,6 +413,13 @@ async function main(): Promise<void> {
     }
 
     await page.setViewportSize({ width: 1440, height: 900 });
+    // The recovery scenario leaves actionable toasts behind; dismiss them through the UI
+    // before testing chip controls so the notifications cannot intercept pointer clicks.
+    const hideAllToasts = page.locator('.toast-stack .hide-all');
+    if (await hideAllToasts.count()) await hideAllToasts.click();
+    else if (await page.locator('.toast-stack .toast-close').count()) {
+      await page.locator('.toast-stack .toast-close').first().click();
+    }
     await assertChipReadiness(page, app);
     await open(page, app.url, '#/p/mock-error', 'Mock Klipper configuration error');
     assert.equal(app.session.error.klippyState, 'error');
