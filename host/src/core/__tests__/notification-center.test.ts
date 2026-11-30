@@ -210,18 +210,26 @@ describe('notification center / history', () => {
     expect(center.items[0]!.text).toBe(`m${HISTORY_CAP + 4}`);
   });
 
-  it('shows at most TOAST_CAP undismissed toasts', () => {
+  it('shows at most TOAST_CAP pending toasts and keeps hidden ones in history', () => {
     const { center } = setup();
     for (let i = 0; i < TOAST_CAP + 3; i++) center.push(n(`m${i}`));
     expect(center.activeToasts).toHaveLength(TOAST_CAP);
 
     const top = center.activeToasts[0]!;
-    center.dismiss(top.id);
+    center.hideToast(top.id);
     expect(center.activeToasts.some((t) => t.id === top.id)).toBe(false);
     expect(center.items.find((t) => t.id === top.id)).toMatchObject({ dismissed: true, seen: true });
+
+    center.hideAllToasts();
+    expect(center.activeToasts).toHaveLength(0);
+    expect(center.items).toHaveLength(TOAST_CAP + 3);
+    expect(center.unseenCount).toBe(0);
+
+    center.push(n('later'));
+    expect(center.activeToasts.map((item) => item.text)).toEqual(['later']);
   });
 
-  it('counts unseen items; markSeen, dismiss and dismissAll clear them', () => {
+  it('removes one history entry and its toast, then clears all entries', () => {
     const { center } = setup();
     center.push(n('a'));
     center.push(n('b'));
@@ -232,13 +240,16 @@ describe('notification center / history', () => {
     expect(center.unseenCount).toBe(2);
     expect(center.activeToasts).toHaveLength(3);
 
-    center.dismiss(center.items[1]!.id);
+    const removed = center.items[1]!.id;
+    center.dismiss(removed);
     expect(center.unseenCount).toBe(1);
+    expect(center.items.some((item) => item.id === removed)).toBe(false);
+    expect(center.activeToasts.some((item) => item.id === removed)).toBe(false);
 
     center.dismissAll();
     expect(center.unseenCount).toBe(0);
     expect(center.activeToasts).toHaveLength(0);
-    expect(center.items).toHaveLength(3);
+    expect(center.items).toHaveLength(0);
   });
 
   it('toggle and setOpen drive the panel state', () => {

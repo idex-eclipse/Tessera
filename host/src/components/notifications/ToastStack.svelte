@@ -52,7 +52,13 @@
   aria-live="polite"
   aria-relevant="additions"
 >
-  {#each center.activeToasts as n (n.id)}
+  {#if center.activeToasts.length > 1}
+    <button class="hide-all" onclick={() => center.hideAllToasts()}>
+      {ctx.i18n.t('notifications.hideAllToasts')}
+    </button>
+  {/if}
+  <!-- Oldest first in the DOM keeps the newest toast nearest the bottom and the bulk action above them. -->
+  {#each center.activeToasts.slice().reverse() as n (n.id)}
     <div
       class="toast"
       class:critical={n.severity === 'critical'}
@@ -75,11 +81,11 @@
         <span class="time">{fmtTime(ctx, n.time)}</span>
         <button
           class="toast-close"
-          title={ctx.i18n.t('notifications.dismiss')}
-          aria-label={ctx.i18n.t('notifications.dismiss')}
+          title={ctx.i18n.t('notifications.hideToast')}
+          aria-label={ctx.i18n.t('notifications.hideToast')}
           onclick={(e) => {
             e.stopPropagation();
-            center.dismiss(n.id);
+            center.hideToast(n.id);
           }}
         >
           <Icon name="x" size={12} />
@@ -105,10 +111,27 @@
     bottom: 8px;
     width: min(360px, calc(100vw - 16px));
     display: flex;
-    flex-direction: column-reverse;
+    flex-direction: column;
     gap: var(--space-xs);
     pointer-events: none;
   }
+
+  .hide-all {
+    align-self: flex-end;
+    min-height: 40px;
+    max-width: 100%;
+    padding: var(--space-xs) var(--space-sm);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-sm);
+    background: var(--bg-surface);
+    color: var(--text-primary);
+    cursor: pointer;
+    pointer-events: auto;
+    white-space: normal;
+    text-align: start;
+  }
+
+  .hide-all:hover { background: var(--bg-surface-hover); }
 
   .toast {
     display: flex;
@@ -180,8 +203,8 @@
   }
 
   .toast-close {
-    width: 20px;
-    height: 20px;
+    width: 36px;
+    height: 36px;
     padding: 0;
     border: none;
     background: transparent;

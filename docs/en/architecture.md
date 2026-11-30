@@ -256,6 +256,10 @@ notification comes from or what Klipper is.
   Actions do not participate in deduplication or filtering.
   Patterns and the sound flag are device-global (`settings.ui.notifications`); the
   history lives in memory.
+- Closing a toast, or using "Hide all" above multiple toasts, hides the pending
+  popups and marks them read while keeping their history entries. Closing an entry
+  in the list removes it and any matching toast; "Dismiss all" clears the entire
+  history, even when the list is filtered.
 
 ## What is deliberately not in the host
 
