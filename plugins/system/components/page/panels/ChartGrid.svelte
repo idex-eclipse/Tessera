@@ -330,7 +330,7 @@
   }
 
   .val {
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-sm);
     font-variant-numeric: tabular-nums;
   }

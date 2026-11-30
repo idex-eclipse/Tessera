@@ -78,7 +78,7 @@
   .printer-row.active { border-color: var(--accent); }
   .printer-main { display: flex; align-items: center; gap: var(--space-sm); border: none; background: transparent; cursor: pointer; color: var(--text-primary); flex: 1 1 160px; min-width: 0; text-align: start; }
   .printer-name { font-weight: 600; }
-  .printer-url { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font-size: var(--font-size-sm); font-family: monospace; }
+  .printer-url { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font-size: var(--font-size-sm); font-family: var(--font-mono); }
   .printer-actions { display: flex; gap: var(--space-sm); }
   .empty { color: var(--text-muted); }
   .btn { padding: var(--space-sm) var(--space-lg); border: none; border-radius: var(--radius-md); font-size: var(--font-size-md); cursor: pointer; }

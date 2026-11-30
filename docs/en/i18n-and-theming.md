@@ -95,7 +95,11 @@ defined for both themes. The user can set an **accent color** — the host overr
 `--accent` inline on `<html>`; derived colors recompute automatically.
 
 Settings → General also offers high contrast in either theme (`data-contrast="high"`),
-a root text scale from 80% to 150%, and one custom font. High contrast strengthens
+a root text scale from 80% to 150%, and one custom font. The uploaded font leads both
+typography tokens — `--font-family` and `--font-mono` — so monospace contexts
+(console, chips, notification regexes, editors) follow it too; each token keeps a
+system fallback stack behind it for glyphs the uploaded font does not contain.
+High contrast strengthens
 muted text, borders and focus. The selected accent is brightened or darkened just
 enough for readable text; its stored value is unchanged. `onThemeChange` also fires
 when contrast changes, with the same `light | dark` argument, so canvas colors can
@@ -155,7 +159,7 @@ const accent = getComputedStyle(document.documentElement).getPropertyValue('--ac
 |---|---|
 | Spacing | `--space-xs` 4px, `--space-sm` 8px, `--space-md` 16px, `--space-lg` 24px, `--space-xl` 32px |
 | Radii | `--radius-sm` 4px, `--radius-md` 8px, `--radius-lg` 12px |
-| Typography | `--font-family`; `--font-size-3xs` (9px), `--font-size-2xs` (10px), `--font-size-xs` (11px), `--font-size-xs-plus` (12px), `--font-size-compact` (14px), `--font-size-sm` (0.925rem), `--font-size-md` (1rem), `--font-size-heading` (18px), `--font-size-lg` (1.2rem), `--font-size-xl` (20px), `--font-size-2xl` (32px) at 100% scale. All follow the root text scale. |
+| Typography | `--font-family`; `--font-mono` for monospace contexts (console, chips, editors) — always use `var(--font-mono)` instead of a hardcoded `monospace` so the user's custom font applies there too; `--font-size-3xs` (9px), `--font-size-2xs` (10px), `--font-size-xs` (11px), `--font-size-xs-plus` (12px), `--font-size-compact` (14px), `--font-size-sm` (0.925rem), `--font-size-md` (1rem), `--font-size-heading` (18px), `--font-size-lg` (1.2rem), `--font-size-xl` (20px), `--font-size-2xl` (32px) at 100% scale. All follow the root text scale. |
 | Shadows | `--shadow-sm`, `--shadow-md`, `--shadow-lg` |
 | Transitions | `--transition-fast` (150ms), `--transition-normal` (250ms) |
 | Dashboard grid | `--grid-row-height` (80px) |

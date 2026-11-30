@@ -180,7 +180,7 @@
   }
   .auto-value {
     flex-shrink: 0;
-    font-family: ui-monospace, monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-sm);
     font-weight: 600;
     color: var(--text-muted);

@@ -120,7 +120,7 @@
   .preview-page { height: 100%; }
   .preview-card { display: flex; flex-direction: column; height: 100%; background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: var(--radius-md); box-shadow: var(--shadow-sm); overflow: hidden; }
   .preview-card .page-header { margin-bottom: 0; }
-  .file-name { direction: ltr; unicode-bidi: isolate; color: var(--text-muted); font-family: monospace; font-size: var(--font-size-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .file-name { direction: ltr; unicode-bidi: isolate; color: var(--text-muted); font-family: var(--font-mono); font-size: var(--font-size-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .preview-body { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: var(--space-md); }
   .empty { color: var(--text-muted); text-align: center; padding: var(--space-lg); }
   .empty-hint { color: var(--text-muted); font-size: var(--font-size-sm); text-align: center; }

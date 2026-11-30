@@ -386,7 +386,7 @@
   }
 
   .fh-target {
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-weight: 600;
   }
 

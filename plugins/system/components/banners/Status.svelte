@@ -268,7 +268,7 @@
 
   .eta {
     font-size: var(--font-size-sm);
-    font-family: monospace;
+    font-family: var(--font-mono);
     color: var(--text-secondary);
     flex-shrink: 0;
   }

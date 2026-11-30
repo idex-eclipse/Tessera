@@ -77,7 +77,7 @@
   .empty { color: var(--text-muted); text-align: center; padding: var(--space-md); }
   .error { color: var(--danger); }
   .widget-footer { display: flex; align-items: center; gap: var(--space-sm); flex-shrink: 0; }
-  .file-name { direction: ltr; unicode-bidi: isolate; color: var(--text-muted); font-family: monospace; font-size: var(--font-size-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+  .file-name { direction: ltr; unicode-bidi: isolate; color: var(--text-muted); font-family: var(--font-mono); font-size: var(--font-size-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
   .open-page { color: var(--accent); font-size: var(--font-size-sm); text-decoration: none; white-space: nowrap; }
   .open-page:hover { text-decoration: underline; }
 </style>

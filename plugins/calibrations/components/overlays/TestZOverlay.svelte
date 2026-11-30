@@ -185,7 +185,7 @@
   }
 
   .z-value {
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-2xl);
     font-weight: 700;
     color: var(--text-primary);
@@ -202,7 +202,7 @@
     gap: var(--space-md);
     color: var(--text-muted);
     font-size: var(--font-size-sm);
-    font-family: monospace;
+    font-family: var(--font-mono);
   }
 
   .steps {
@@ -217,7 +217,7 @@
     border-radius: var(--radius-md);
     background: var(--bg-surface-hover);
     color: var(--text-primary);
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-md);
     cursor: pointer;
     transition: background var(--transition-fast), border-color var(--transition-fast);

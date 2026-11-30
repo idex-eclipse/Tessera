@@ -204,14 +204,14 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-sm);
     font-weight: 600;
     color: var(--text-primary);
   }
 
   .vw-fps {
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-xs);
     color: var(--text-muted);
   }

@@ -301,9 +301,9 @@
 
 <style>
   .cm-mount { position: absolute; inset: 0; min-width: 0; overflow: hidden; }
-  .cm-mount :global(.cm-editor) { height: 100%; background: var(--bg-surface); color: var(--text-primary); font-family: monospace; font-size: var(--font-size-md); }
+  .cm-mount :global(.cm-editor) { height: 100%; background: var(--bg-surface); color: var(--text-primary); font-family: var(--font-mono); font-size: var(--font-size-md); }
   .cm-mount :global(.cm-scroller) { overflow: auto; }
-  .cm-mount :global(.cm-content) { padding: var(--space-md) 0; font-family: monospace; caret-color: var(--text-primary); }
+  .cm-mount :global(.cm-content) { padding: var(--space-md) 0; font-family: var(--font-mono); caret-color: var(--text-primary); }
   /* Keep the theme color if a CodeMirror extension switches to a painted cursor. */
   .cm-mount :global(.cm-cursor) { border-left-color: var(--text-primary); }
   .cm-mount :global(.cm-gutters) { background: var(--bg-surface); border-inline-end: 1px solid var(--border-color); color: var(--text-muted); }

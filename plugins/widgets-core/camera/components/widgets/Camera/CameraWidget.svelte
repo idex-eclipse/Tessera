@@ -346,7 +346,7 @@
   .cap-fps,
   .cap-idx {
     flex-shrink: 0;
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-xs);
     color: var(--text-muted);
   }

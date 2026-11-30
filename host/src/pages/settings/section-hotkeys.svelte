@@ -221,7 +221,7 @@
   .row-keys { display: flex; align-items: center; gap: var(--space-xs); white-space: nowrap; }
   .row-actions { display: flex; flex-wrap: wrap; max-width: 100%; gap: var(--space-xs); }
   kbd {
-    font-family: var(--font-mono, monospace);
+    font-family: var(--font-mono);
     padding: 2px var(--space-sm);
     border: 1px solid var(--border-color);
     border-radius: var(--radius-sm);

@@ -135,7 +135,7 @@
   .mcu-name {
     flex: 1;
     min-width: 0;
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-weight: 600;
     color: var(--accent);
     overflow: hidden;

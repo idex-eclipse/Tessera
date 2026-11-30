@@ -40,7 +40,7 @@
 
   .kv .v {
     color: var(--text-primary);
-    font-family: monospace;
+    font-family: var(--font-mono);
     word-break: break-word;
     text-align: start;
   }

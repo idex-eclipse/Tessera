@@ -132,7 +132,7 @@
   }
 
   .stepper {
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-weight: 600;
     color: var(--text-primary);
     margin-inline-end: var(--space-xs);
@@ -141,7 +141,7 @@
   .type {
     color: var(--text-muted);
     font-size: var(--font-size-xs);
-    font-family: monospace;
+    font-family: var(--font-mono);
   }
 
   .flags {

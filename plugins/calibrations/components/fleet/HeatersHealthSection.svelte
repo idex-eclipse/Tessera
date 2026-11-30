@@ -138,7 +138,7 @@
 
   .deviation {
     color: var(--danger);
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-xs);
     font-weight: 600;
     unicode-bidi: isolate;

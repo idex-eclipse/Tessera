@@ -336,7 +336,7 @@
     border-radius: var(--radius-md);
   }
   .about-label { font-weight: 500; }
-  .about-value { min-width: 0; overflow-wrap: anywhere; color: var(--text-muted); font-family: monospace; font-size: var(--font-size-sm); }
+  .about-value { min-width: 0; overflow-wrap: anywhere; color: var(--text-muted); font-family: var(--font-mono); font-size: var(--font-size-sm); }
   .about-actions { display: flex; flex-wrap: wrap; gap: var(--space-sm); }
   .error { color: var(--danger); font-size: var(--font-size-sm); }
   .btn { padding: var(--space-sm) var(--space-lg); border: none; border-radius: var(--radius-md); font-size: var(--font-size-md); cursor: pointer; }

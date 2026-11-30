@@ -690,7 +690,7 @@
   }
 
   .tip-name {
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-xs-plus);
     font-weight: 600;
     color: var(--text-primary);

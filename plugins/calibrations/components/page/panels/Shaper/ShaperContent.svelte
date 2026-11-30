@@ -630,7 +630,7 @@
   }
   .chip.accent { border-color: var(--accent); color: var(--accent); font-weight: 600; }
   .chip.warn-chip { border-color: var(--warning); color: var(--warning); }
-  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .mono { font-family: var(--font-mono); }
 
   .table { width: 100%; border-collapse: collapse; font-size: var(--font-size-sm); }
   .table th, .table td {
@@ -644,7 +644,7 @@
   .log pre {
     margin: 0; direction: ltr; text-align: start; max-height: 160px; overflow-y: auto; padding: var(--space-sm);
     background: var(--bg-surface-hover); border: 1px solid var(--border-color);
-    border-radius: var(--radius-sm); font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    border-radius: var(--radius-sm); font-family: var(--font-mono);
     font-size: var(--font-size-sm); color: var(--text-secondary); white-space: pre-wrap; word-break: break-word;
   }
   .log pre .err { color: var(--danger); }

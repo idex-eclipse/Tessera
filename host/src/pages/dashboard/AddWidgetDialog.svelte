@@ -218,7 +218,7 @@
   }
 
   .widget-type-id {
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-sm);
     color: var(--text-muted);
   }
@@ -248,7 +248,7 @@
   }
 
   .provider-id {
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-sm);
     color: var(--text-muted);
     margin-inline-start: auto;

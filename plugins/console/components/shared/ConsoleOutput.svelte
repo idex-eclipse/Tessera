@@ -81,7 +81,7 @@
     background: var(--bg-surface-hover-no-override);
     border-radius: var(--radius-sm);
     padding: var(--space-sm) var(--space-md);
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-md);
   }
 

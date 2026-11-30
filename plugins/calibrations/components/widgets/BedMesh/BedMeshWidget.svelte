@@ -388,7 +388,7 @@
   }
 
   .profile {
-    font-family: monospace;
+    font-family: var(--font-mono);
     color: var(--text-primary);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -441,13 +441,13 @@
   }
 
   .zoom-level {
-    font-family: monospace;
+    font-family: var(--font-mono);
     color: var(--text-primary);
     white-space: nowrap;
   }
 
   .variance {
-    font-family: monospace;
+    font-family: var(--font-mono);
     color: var(--text-muted);
     white-space: nowrap;
     margin-inline-start: auto;

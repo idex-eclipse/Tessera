@@ -240,7 +240,7 @@
     border-radius: var(--radius-sm);
     background: color-mix(in srgb, var(--danger) 12%, transparent);
     color: var(--danger);
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-sm);
     line-height: 1.5;
     word-break: break-word;

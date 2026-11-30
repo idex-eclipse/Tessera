@@ -131,7 +131,7 @@
   .picker-section { display: flex; flex-direction: column; gap: var(--space-sm); }
   .picker-head { display: flex; align-items: baseline; gap: var(--space-sm); }
   .picker-head h4 { font-size: var(--font-size-md); font-weight: 600; }
-  .picker-meta { font-family: monospace; font-size: var(--font-size-sm); color: var(--text-muted); margin-inline-start: auto; }
+  .picker-meta { font-family: var(--font-mono); font-size: var(--font-size-sm); color: var(--text-muted); margin-inline-start: auto; }
   .dialog-footer {
     display: flex; justify-content: flex-end; gap: var(--space-sm);
     padding: var(--space-md) var(--space-lg);

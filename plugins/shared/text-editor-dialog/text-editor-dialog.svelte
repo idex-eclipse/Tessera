@@ -2292,7 +2292,7 @@
   .editor-title {
     flex: 1 1 auto;
     min-width: 0;
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-md);
     color: var(--text-primary);
     overflow: hidden;
@@ -2392,7 +2392,7 @@
     overflow: hidden;
     background: var(--bg-surface-hover);
     border-inline-end: 1px solid var(--border-color);
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-md);
     line-height: 1.5;
   }
@@ -2428,7 +2428,7 @@
     height: 100%;
     overflow: hidden;
     padding: var(--space-md) var(--space-xs);
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-md);
     line-height: 1.5;
     color: var(--text-muted);
@@ -2460,7 +2460,7 @@
     border: none;
     background: transparent;
     color: var(--text-secondary);
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-sm);
     padding: 2px var(--space-sm);
     border-radius: var(--radius-sm);
@@ -2506,7 +2506,7 @@
     margin: 0;
     padding: var(--space-md);
     overflow: auto;
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-md);
     line-height: 1.5;
     white-space: pre;
@@ -2524,7 +2524,7 @@
     background: transparent;
     color: transparent;
     caret-color: var(--text-primary);
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-md);
     line-height: 1.5;
     padding: var(--space-md);
@@ -2567,7 +2567,7 @@
     border-radius: var(--radius-sm);
     background: var(--bg-app, var(--bg-surface-hover));
     color: var(--text-primary);
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-sm);
   }
 
@@ -2579,7 +2579,7 @@
   .sb-count {
     min-width: 52px;
     text-align: center;
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-xs);
     color: var(--text-muted);
     flex-shrink: 0;
@@ -2622,7 +2622,7 @@
     border: 1px solid var(--border-color);
     border-radius: var(--radius-sm);
     box-shadow: var(--shadow-lg);
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-sm);
   }
 
@@ -2738,7 +2738,7 @@
   .hl-name {
     flex: 1;
     min-width: 0;
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-sm);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -2746,7 +2746,7 @@
   }
 
   .hl-hex {
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-xs);
     color: var(--text-muted);
   }
@@ -2796,7 +2796,7 @@
     font-size: var(--font-size-sm);
     text-align: center;
   }
-  .dev-err { font-family: monospace; font-size: var(--font-size-xs); word-break: break-word; }
+  .dev-err { font-family: var(--font-mono); font-size: var(--font-size-xs); word-break: break-word; }
 
   .dev-card {
     padding: var(--space-xs) var(--space-sm);
@@ -2804,7 +2804,7 @@
     border-radius: var(--radius-sm);
   }
   .dev-card-title {
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-sm);
     font-weight: 600;
     color: var(--text-primary);
@@ -2826,7 +2826,7 @@
   .dev-field:hover { background: var(--bg-surface-hover); }
   .dev-key {
     flex: 0 0 110px;
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-xs);
     color: var(--text-muted);
     overflow-wrap: anywhere;
@@ -2834,7 +2834,7 @@
   .dev-val {
     flex: 1;
     min-width: 0;
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-sm);
     color: var(--text-primary);
     word-break: break-all;

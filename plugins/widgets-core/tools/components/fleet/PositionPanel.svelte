@@ -106,7 +106,7 @@
     unicode-bidi: isolate;
     font-size: var(--font-size-md);
     font-weight: 700;
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
     color: var(--text-primary);
   }

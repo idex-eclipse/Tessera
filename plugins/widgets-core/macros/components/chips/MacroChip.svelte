@@ -237,7 +237,7 @@
     color: var(--accent)  
   }
   .name {
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-md);
     font-weight: 600;
     color: var(--text-primary);
@@ -271,7 +271,7 @@
   }
 
   .pop-title {
-    font-family: ui-monospace, monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-sm);
     font-weight: 600;
     color: var(--text-primary);

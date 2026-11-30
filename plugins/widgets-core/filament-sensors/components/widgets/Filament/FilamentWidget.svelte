@@ -142,7 +142,7 @@
   }
 
   .fil-value {
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-sm);
     color: var(--text-primary);
     flex-shrink: 0;

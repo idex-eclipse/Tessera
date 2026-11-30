@@ -97,6 +97,10 @@ const off = api.onLocaleChange((locale, dir) => rerender());
 
 В Настройках → Общие доступны высокая контрастность для обеих тем
 (`data-contrast="high"`), масштаб текста от 80% до 150% и один свой шрифт.
+Загруженный шрифт возглавляет оба типографских токена — `--font-family` и
+`--font-mono` — поэтому моноширинные контексты (консоль, чипы, regex в
+уведомлениях, редакторы) тоже следуют за ним; за токенами сохраняется системный
+стек fallback для глифов, которых нет в загруженном шрифте.
 Контрастный режим усиливает приглушённый текст, границы и фокус. Яркость выбранного
 акцента подстраивается для читаемости, но сохранённый цвет не меняется.
 `onThemeChange` срабатывает и при смене контрастности, передавая прежний аргумент
@@ -158,7 +162,7 @@ const accent = getComputedStyle(document.documentElement).getPropertyValue('--ac
 |---|---|
 | Отступы | `--space-xs` 4px, `--space-sm` 8px, `--space-md` 16px, `--space-lg` 24px, `--space-xl` 32px |
 | Радиусы | `--radius-sm` 4px, `--radius-md` 8px, `--radius-lg` 12px |
-| Типографика | `--font-family`; `--font-size-3xs` (9px), `--font-size-2xs` (10px), `--font-size-xs` (11px), `--font-size-xs-plus` (12px), `--font-size-compact` (14px), `--font-size-sm` (0.925rem), `--font-size-md` (1rem), `--font-size-heading` (18px), `--font-size-lg` (1.2rem), `--font-size-xl` (20px), `--font-size-2xl` (32px) при масштабе 100%. Все зависят от корневого масштаба текста. |
+| Типографика | `--font-family`; `--font-mono` для моноширинных контекстов (консоль, чипы, редакторы) — всегда используйте `var(--font-mono)` вместо литерального `monospace`, чтобы свой шрифт пользователя применялся и там; `--font-size-3xs` (9px), `--font-size-2xs` (10px), `--font-size-xs` (11px), `--font-size-xs-plus` (12px), `--font-size-compact` (14px), `--font-size-sm` (0.925rem), `--font-size-md` (1rem), `--font-size-heading` (18px), `--font-size-lg` (1.2rem), `--font-size-xl` (20px), `--font-size-2xl` (32px) при масштабе 100%. Все зависят от корневого масштаба текста. |
 | Тени | `--shadow-sm`, `--shadow-md`, `--shadow-lg` |
 | Переходы | `--transition-fast` (150ms), `--transition-normal` (250ms) |
 | Сетка дашборда | `--grid-row-height` (80px) |

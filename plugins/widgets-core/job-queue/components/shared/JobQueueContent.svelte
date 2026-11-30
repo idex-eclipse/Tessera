@@ -171,7 +171,7 @@
     width: 20px;
     flex-shrink: 0;
     color: var(--text-muted);
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-xs);
     text-align: center;
   }
@@ -182,7 +182,7 @@
     flex: 1;
     min-width: 0;
     overflow: hidden;
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-sm);
     text-align: start;
     text-overflow: ellipsis;
@@ -191,7 +191,7 @@
   .jq-time {
     flex-shrink: 0;
     color: var(--text-muted);
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-xs);
   }
   .jq-ico {

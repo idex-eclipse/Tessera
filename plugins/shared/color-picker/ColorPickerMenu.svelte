@@ -451,7 +451,7 @@
     border-radius: var(--radius-sm);
     background: var(--bg-app);
     color: var(--text-primary);
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-size: var(--font-size-sm);
   }
 </style>
