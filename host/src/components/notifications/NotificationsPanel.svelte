@@ -217,34 +217,38 @@
             class:unseen={!n.seen}
           >
             <div class="notif-head">
-              <span class="sev">{ctx.i18n.t(`notifications.sev.${n.severity}`)}</span>
-              <span class="src">{sourceLabel(ctx, n)}</span>
-              {#if n.printerId}
-                <span
-                  class="printer"
-                  class:inactive={!isPrinterActive(n.printerId)}
-                  title={printerName(ctx, n.printerId)}
+              <div class="notif-meta">
+                <span class="sev">{ctx.i18n.t(`notifications.sev.${n.severity}`)}</span>
+                <span class="src">{sourceLabel(ctx, n)}</span>
+                {#if n.printerId}
+                  <span
+                    class="printer"
+                    class:inactive={!isPrinterActive(n.printerId)}
+                    title={printerName(ctx, n.printerId)}
+                  >
+                    {printerName(ctx, n.printerId)}
+                  </span>
+                {/if}
+                <span class="time">{fmtTime(ctx, n.time, true)}</span>
+              </div>
+              <div class="notif-controls">
+                <button
+                  class="icon-btn"
+                  title={ctx.i18n.t('notifications.ignore')}
+                  aria-label={ctx.i18n.t('notifications.ignore')}
+                  onclick={() => center.ignoreText(n.text)}
                 >
-                  {printerName(ctx, n.printerId)}
-                </span>
-              {/if}
-              <span class="time">{fmtTime(ctx, n.time, true)}</span>
-              <button
-                class="icon-btn"
-                title={ctx.i18n.t('notifications.ignore')}
-                aria-label={ctx.i18n.t('notifications.ignore')}
-                onclick={() => center.ignoreText(n.text)}
-              >
-                <Icon name="filter" size={12} />
-              </button>
-              <button
-                class="icon-btn"
-                title={ctx.i18n.t('notifications.dismiss')}
-                aria-label={ctx.i18n.t('notifications.dismiss')}
-                onclick={() => center.dismiss(n.id)}
-              >
-                <Icon name="x" size={12} />
-              </button>
+                  <Icon name="filter" size={12} />
+                </button>
+                <button
+                  class="icon-btn"
+                  title={ctx.i18n.t('notifications.dismiss')}
+                  aria-label={ctx.i18n.t('notifications.dismiss')}
+                  onclick={() => center.dismiss(n.id)}
+                >
+                  <Icon name="x" size={12} />
+                </button>
+              </div>
             </div>
             <div class="notif-text">
               <span>{n.text}</span>
@@ -511,10 +515,33 @@
 
   .notif-head {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
+    flex-wrap: wrap;
     gap: var(--space-sm);
+    min-width: 0;
     font-size: var(--font-size-xs);
     color: var(--text-muted);
+  }
+
+  /* Wrapped metadata leaves the controls inside narrow cards in both text directions. */
+  .notif-meta {
+    display: flex;
+    align-items: center;
+    flex: 1 1 130px;
+    flex-wrap: wrap;
+    gap: var(--space-xs) var(--space-sm);
+    min-width: min(130px, 100%);
+  }
+
+  .notif-controls {
+    display: flex;
+    flex-shrink: 0;
+    margin-inline-start: auto;
+  }
+
+  .notif-controls .icon-btn {
+    width: 36px;
+    height: 36px;
   }
 
   .notif .sev {
@@ -528,6 +555,9 @@
   .notif.info .sev { color: var(--accent); }
 
   .notif .src {
+    flex: 1 1 60px;
+    min-width: 0;
+    max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -546,8 +576,8 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    max-width: 120px;
-    flex-shrink: 0;
+    max-width: min(120px, 100%);
+    min-width: 0;
   }
 
   .notif .printer.inactive {
@@ -558,7 +588,7 @@
   .notif .time {
     font-family: monospace;
     flex-shrink: 0;
-    margin-inline-start: auto;
+    unicode-bidi: isolate;
   }
 
   .notif-text {

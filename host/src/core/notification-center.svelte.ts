@@ -32,6 +32,7 @@ export interface NotificationItem {
   /** unix ms */
   time: number;
   seen: boolean;
+  /** A hidden toast remains available in notification history. */
   dismissed: boolean;
 }
 
@@ -210,12 +211,24 @@ export function createNotificationCenter(
     if (item.severity === 'critical' && settings.ui.notifications.soundEnabled) playBeep();
   }
 
-  function dismiss(id: string): void {
+  /** Hides a toast and marks it read without removing history. @param id Notification ID. @returns Nothing. */
+  function hideToast(id: string): void {
     items = items.map((n) => (n.id === id ? { ...n, dismissed: true, seen: true } : n));
   }
 
-  function dismissAll(): void {
+  /** Hides every pending toast, including those beyond the visible cap. @returns Nothing. */
+  function hideAllToasts(): void {
     items = items.map((n) => ({ ...n, dismissed: true, seen: true }));
+  }
+
+  /** Removes one history entry and its toast. @param id Notification ID. @returns Nothing. */
+  function dismiss(id: string): void {
+    items = items.filter((n) => n.id !== id);
+  }
+
+  /** Clears all history and toasts, regardless of the panel filter. @returns Nothing. */
+  function dismissAll(): void {
+    items = [];
   }
 
   function markSeen(id: string): void {
@@ -291,6 +304,8 @@ export function createNotificationCenter(
     },
 
     push,
+    hideToast,
+    hideAllToasts,
     dismiss,
     dismissAll,
     markSeen,
