@@ -8,6 +8,7 @@ import {
   HISTORY_CAP,
   LABEL_MAX,
   NOTIFICATION_ACTION_CAP,
+  STACK_MS,
   TEXT_MAX,
   TOAST_CAP,
   type NotificationPush,
@@ -35,6 +36,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 describe('notification center / ignored patterns', () => {
@@ -124,6 +126,7 @@ describe('notification center / history', () => {
       label: 'TMC',
       pluginId: '@core/calibrations',
       printerId: 'p1',
+      count: 1,
       seen: false,
       dismissed: false,
     });
@@ -180,19 +183,23 @@ describe('notification center / history', () => {
     expect(center.items.find((item) => item.text === 'host')?.actions).toEqual([forged]);
   });
 
-  it('deduplicates by text even when action descriptors differ', () => {
+  it('keeps notifications with different actions separate even within 100 ms', () => {
     const { center } = setup();
     center.push(n('same', { actions: [{ element: 'acme-one' }] }));
     center.push(n('same', { actions: [{ element: 'acme-two' }] }));
-    expect(center.items).toHaveLength(1);
-    expect(center.items[0]!.actions?.[0]).toMatchObject({ element: 'acme-one' });
+    expect(center.items).toHaveLength(2);
+    expect(center.items.map((item) => item.actions?.[0])).toEqual([
+      { element: 'acme-two' },
+      { element: 'acme-one' },
+    ]);
   });
 
-  it('deduplicates the same text from the same author within the window only', () => {
+  it('deduplicates the same event for 100 ms, then stacks its next accepted repeat', () => {
     const { center } = setup();
     center.push(n('Heater  stuck'));
     center.push(n('heater stuck'));
     expect(center.items).toHaveLength(1);
+    expect(center.items[0]!.count).toBe(1);
 
     center.push(n('heater stuck', { pluginId: '@core/other' }));
     center.push(n('heater stuck', { printerId: 'p2' }));
@@ -200,7 +207,140 @@ describe('notification center / history', () => {
 
     vi.advanceTimersByTime(DEDUP_MS + 1);
     center.push(n('heater stuck'));
+    expect(center.items).toHaveLength(3);
+    expect(center.items[0]).toMatchObject({ text: 'heater stuck', count: 2 });
+    expect(center.unseenCount).toBe(3);
+  });
+
+  it('uses severity, label and sanitized actions in both deduplication and stacking', () => {
+    const { center } = setup();
+    const first = n('same', {
+      label: ' First ',
+      actions: [{ element: 'acme-retry', params: { a: '1', b: '2' } }],
+    });
+    center.push(first);
+    center.push(n('same', { ...first, severity: 'critical' }));
+    center.push(n('same', { ...first, label: 'Second' }));
+    center.push(n('same', {
+      ...first,
+      actions: [{ element: 'acme-retry', params: { a: '1', b: '3' } }],
+    }));
     expect(center.items).toHaveLength(4);
+
+    // Parameter insertion order is not a different action descriptor.
+    center.push(n('SAME', {
+      ...first,
+      text: 'SAME',
+      label: 'First',
+      actions: [{ element: 'acme-retry', params: { b: '2', a: '1' } }],
+    }));
+    expect(center.items).toHaveLength(4);
+    vi.advanceTimersByTime(DEDUP_MS);
+    center.push(n('SAME', {
+      ...first,
+      text: 'SAME',
+      label: 'First',
+      actions: [{ element: 'acme-retry', params: { b: '2', a: '1' } }],
+    }));
+    expect(center.items).toHaveLength(4);
+    expect(center.items[0]).toMatchObject({ count: 2, label: 'First' });
+  });
+
+  it('extends the 60-second window from each accepted repeat and starts a new group at its boundary', () => {
+    const { center } = setup();
+    center.push(n('repeating'));
+    const originalId = center.items[0]!.id;
+
+    vi.advanceTimersByTime(STACK_MS - 1);
+    center.push(n('repeating'));
+    expect(center.items[0]).toMatchObject({ id: originalId, count: 2, time: Date.now() });
+
+    vi.advanceTimersByTime(STACK_MS - 1);
+    center.push(n('repeating'));
+    expect(center.items[0]).toMatchObject({ id: originalId, count: 3 });
+
+    vi.advanceTimersByTime(STACK_MS);
+    center.push(n('repeating'));
+    expect(center.items).toHaveLength(2);
+    expect(center.items.map((item) => item.count)).toEqual([1, 3]);
+  });
+
+  it('does not extend a group for a repeat rejected by 100 ms deduplication', () => {
+    const { center } = setup();
+    center.push(n('repeat'));
+    vi.advanceTimersByTime(STACK_MS - 50);
+    center.push(n('repeat'));
+    expect(center.items[0]!.count).toBe(2);
+
+    vi.advanceTimersByTime(50);
+    center.push(n('repeat'));
+    expect(center.items[0]!.count).toBe(2);
+
+    vi.advanceTimersByTime(STACK_MS - 50);
+    center.push(n('repeat'));
+    expect(center.items.map((item) => item.count)).toEqual([1, 2]);
+  });
+
+  it('moves a repeated group ahead of other notifications without consuming another slot', () => {
+    const { center } = setup();
+    center.push(n('first'));
+    const firstId = center.items[0]!.id;
+    vi.advanceTimersByTime(DEDUP_MS);
+    center.push(n('second'));
+    vi.advanceTimersByTime(DEDUP_MS);
+    center.push(n('first'));
+
+    expect(center.items.map((item) => item.text)).toEqual(['first', 'second']);
+    expect(center.items[0]).toMatchObject({ id: firstId, count: 2 });
+    expect(center.activeToasts).toHaveLength(2);
+    expect(center.unseenCount).toBe(2);
+  });
+
+  it('revives a hidden or seen group but starts a new group after removal', () => {
+    const { center } = setup();
+    center.push(n('repeat'));
+    const id = center.items[0]!.id;
+    center.hideToast(id);
+    vi.advanceTimersByTime(DEDUP_MS);
+    center.push(n('repeat'));
+    expect(center.items[0]).toMatchObject({ id, count: 2, seen: false, dismissed: false });
+    expect(center.activeToasts).toHaveLength(1);
+    expect(center.unseenCount).toBe(1);
+
+    center.markSeen(id);
+    vi.advanceTimersByTime(DEDUP_MS);
+    center.push(n('repeat'));
+    expect(center.items[0]).toMatchObject({ id, count: 3, seen: false });
+
+    center.dismiss(id);
+    vi.advanceTimersByTime(DEDUP_MS);
+    center.push(n('repeat'));
+    expect(center.items).toHaveLength(1);
+    expect(center.items[0]).toMatchObject({ count: 1 });
+    expect(center.items[0]!.id).not.toBe(id);
+  });
+
+  it('plays the critical sound on each accepted repeat', () => {
+    const { center } = setup();
+    const start = vi.fn();
+    class AudioContextStub {
+      currentTime = 0;
+      destination = {};
+      createOscillator() {
+        return { type: '', frequency: { value: 0 }, connect: vi.fn(), start, stop: vi.fn() };
+      }
+      createGain() {
+        return { gain: { setValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn() }, connect: vi.fn() };
+      }
+    }
+    vi.stubGlobal('window', { AudioContext: AudioContextStub });
+    center.setSoundEnabled(true);
+    center.push(n('alarm', { severity: 'critical' }));
+    center.push(n('alarm', { severity: 'critical' }));
+    vi.advanceTimersByTime(DEDUP_MS);
+    center.push(n('alarm', { severity: 'critical' }));
+    expect(start).toHaveBeenCalledTimes(2);
+    expect(center.items[0]!.count).toBe(2);
   });
 
   it('keeps the newest HISTORY_CAP items, newest first', () => {

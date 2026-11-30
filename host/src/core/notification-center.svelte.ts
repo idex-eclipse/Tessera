@@ -31,6 +31,8 @@ export interface NotificationItem {
   actions?: NotificationAction[];
   /** unix ms */
   time: number;
+  /** Number of accepted events represented by this history entry. */
+  count: number;
   seen: boolean;
   /** A hidden toast remains available in notification history. */
   dismissed: boolean;
@@ -60,6 +62,8 @@ export const HOST_NOTIFICATION_SOURCE = '@host';
 export const HISTORY_CAP = 200;
 export const TOAST_CAP = 5;
 export const DEDUP_MS = 100;
+/** A group remains open for this long after its latest accepted event. */
+export const STACK_MS = 60_000;
 export const TEXT_MAX = 240;
 export const LABEL_MAX = 40;
 export const NOTIFICATION_ACTION_CAP = 2;
@@ -113,6 +117,27 @@ function sanitizeHostActions(raw: unknown): HostSettingsNotificationAction[] {
   return actions;
 }
 
+/** Canonicalizes sanitized actions so parameter insertion order cannot split a group. */
+function actionKey(action: NotificationAction): readonly unknown[] {
+  if ('kind' in action) return [action.kind, action.section];
+  const params = Object.entries(action.params ?? {}).sort(([a], [b]) =>
+    a < b ? -1 : a > b ? 1 : 0,
+  );
+  return [action.element, params];
+}
+
+/** Shares one identity for deduplication and stacking without delimiter collisions. */
+function notificationKey(n: NotificationPush): string {
+  return JSON.stringify([
+    n.printerId,
+    n.pluginId,
+    n.severity,
+    n.text.replace(/\s+/g, ' ').trim().toLowerCase(),
+    n.label ?? '',
+    (n.actions ?? []).map(actionKey),
+  ]);
+}
+
 /** Скомпилированные паттерны (регистронезависимо); невалидный regex пропускается. */
 function compilePatterns(list: readonly string[]): RegExp[] {
   const out: RegExp[] = [];
@@ -138,7 +163,7 @@ export function createNotificationCenter(
   let nextId = 1;
   let open = $state(false);
 
-  // Дедуп per (printerId, pluginId, normalized-text)
+  // Only accepted events advance the sliding stack window.
   const dedup = new Map<string, number>();
   let audioCtx: AudioContext | null = null;
 
@@ -157,10 +182,6 @@ export function createNotificationCenter(
 
   function isIgnored(text: string): boolean {
     return ignores().some((re) => re.test(text));
-  }
-
-  function dedupKey(n: NotificationPush): string {
-    return `${n.printerId}|${n.pluginId}|${n.text.replace(/\s+/g, ' ').trim().toLowerCase()}`;
   }
 
   function push(n: NotificationPush): void {
@@ -183,9 +204,9 @@ export function createNotificationCenter(
       : sanitizePluginActions(n.actions);
 
     const now = Date.now();
-    const key = dedupKey({ ...n, text });
+    const key = notificationKey({ ...n, text, label, actions });
     const last = dedup.get(key);
-    if (last && now - last < DEDUP_MS) return;
+    if (last !== undefined && now >= last && now - last < DEDUP_MS) return;
     dedup.set(key, now);
 
     // карта дедупа не должна расти бесконечно (уникальные тексты накапливались вечно)
@@ -194,21 +215,33 @@ export function createNotificationCenter(
       for (const [k, t] of dedup) if (t < cutoff) dedup.delete(k);
     }
 
-    const item: NotificationItem = {
-      id: `n${nextId++}`,
-      printerId: n.printerId,
-      pluginId: n.pluginId,
-      severity: n.severity,
-      ...(label ? { label } : {}),
-      ...(actions.length > 0 ? { actions } : {}),
-      text,
-      time: now,
-      seen: false,
-      dismissed: false,
-    };
-    items = [item, ...items.slice(0, HISTORY_CAP - 1)];
+    // The newest matching group owns the sliding window; a removed group cannot return.
+    const match = items.find((item) =>
+      notificationKey(item) === key && now >= item.time && now - item.time < STACK_MS,
+    );
+    if (match) {
+      items = [
+        { ...match, text, time: now, count: match.count + 1, seen: false, dismissed: false },
+        ...items.filter((item) => item.id !== match.id),
+      ];
+    } else {
+      const item: NotificationItem = {
+        id: `n${nextId++}`,
+        printerId: n.printerId,
+        pluginId: n.pluginId,
+        severity: n.severity,
+        ...(label ? { label } : {}),
+        ...(actions.length > 0 ? { actions } : {}),
+        text,
+        time: now,
+        count: 1,
+        seen: false,
+        dismissed: false,
+      };
+      items = [item, ...items.slice(0, HISTORY_CAP - 1)];
+    }
 
-    if (item.severity === 'critical' && settings.ui.notifications.soundEnabled) playBeep();
+    if (n.severity === 'critical' && settings.ui.notifications.soundEnabled) playBeep();
   }
 
   /** Hides a toast and marks it read without removing history. @param id Notification ID. @returns Nothing. */
