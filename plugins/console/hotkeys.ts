@@ -25,7 +25,7 @@ export function hotkeyFocusInput(): void {
 /** Alt+C: очистить лог. */
 export function hotkeyClear(api: PluginApi): void {
   if (consoleUi.filtersOpen || !api.printer.id) return;
-  clearLines(api.printer.id);
+  clearLines(api, api.printer.id);
 }
 
 /** Alt+R: перечитать gcode_store с принтера. */

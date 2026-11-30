@@ -77,13 +77,17 @@ function fakeApi(ids: string[], store: (pid: string) => Promise<unknown>) {
   let printersCb: ((p: Array<{ id: string }>) => void) | null = null;
   let offPrinters = 0;
   let printStatsCb: ((d: unknown) => void) | null = null;
+  const notifyCbs = new Map<string, (payload: unknown) => void>();
 
   const handle = (pid: string) => ({
     readyState: 'open',
     onConnectionStatusChange: () => () => {},
     onReady: () => () => {},
-    onNotify: () => () => {
-      unsubscribed.push(`${pid}:notify`);
+    onNotify: (method: string, cb: (payload: unknown) => void) => {
+      if (method === 'notify_gcode_response') notifyCbs.set(pid, cb);
+      return () => {
+        unsubscribed.push(`${pid}:notify`);
+      };
     },
     subscribe: (_o: unknown, cb: (d: unknown) => void) => {
       subscribed.push(pid);
@@ -146,6 +150,10 @@ function fakeApi(ids: string[], store: (pid: string) => Promise<unknown>) {
     },
     settingsListeners: () => Array.from(settingsListeners.values()).reduce((n, set) => n + set.size, 0),
     firePrinters: (p: Array<{ id: string }>) => printersCb?.(p),
+    /** Simulates Moonraker pushing a gcode response notification for one printer. */
+    fireGcodeResponse: (pid: string) => notifyCbs.get(pid)?.('ok'),
+    /** Reads a raw stored setting, to assert what the plugin persisted. */
+    setting: (pid: string, key: string) => settingsData[pid]?.[key],
   };
 }
 
@@ -254,7 +262,7 @@ describe('session lifecycle', () => {
     });
     const off = attach(f.api);
 
-    clearLines('p5');
+    clearLines(f.api, 'p5');
     release({ gcode_store: [entry('stale', 1)] });
     await Promise.resolve();
     await Promise.resolve();
@@ -263,6 +271,49 @@ describe('session lifecycle', () => {
     // «Обновить» снимает паузу и подтягивает свежие данные
     refreshNow(f.api, 'p5');
     off();
+  });
+
+  it('keeps cleared lines hidden when new gcode responses arrive', async () => {
+    // Regression: Clear used to be undone by the next notify_gcode_response, because the
+    // unpause triggered a refetch of the whole gcode_store (old entries included).
+    const entries = [entry('old one', 1), entry('old two', 2)];
+    const f = fakeApi(['p8'], async () => ({ gcode_store: entries }));
+    const off = attach(f.api);
+    try {
+      await vi.waitFor(() => expect(getLines('p8')).toHaveLength(2));
+
+      clearLines(f.api, 'p8');
+      expect(getLines('p8')).toEqual([]);
+      expect(f.setting('p8', 'consoleClearedAt')).toBe(2); // persisted: survives a reload
+
+      entries.push(entry('fresh', 3)); // Moonraker keeps the old entries server-side
+      vi.useFakeTimers();
+      f.fireGcodeResponse('p8');
+      await vi.advanceTimersByTimeAsync(400); // scheduleRefresh debounce (300 ms)
+      expect(getLines('p8').map((l) => l.text)).toEqual(['fresh']);
+    } finally {
+      vi.useRealTimers();
+      off();
+    }
+  });
+
+  it('applies a persisted clear cutoff after reload and restores history on Refresh', async () => {
+    const entries = [entry('old', 1), entry('older', 2), entry('new', 3)];
+    const f = fakeApi(['p9'], async () => ({ gcode_store: entries }));
+    // As if Clear was pressed before the page reload: the cutoff comes back from settings.
+    f.remoteSettings('p9', 'consoleClearedAt', 2);
+    const off = attach(f.api);
+    try {
+      await vi.waitFor(() => expect(getLines('p9').map((l) => l.text)).toEqual(['new']));
+
+      refreshNow(f.api, 'p9'); // resets the cutoff and restores the full store
+      await vi.waitFor(() =>
+        expect(getLines('p9').map((l) => l.text)).toEqual(['old', 'older', 'new']),
+      );
+      expect(f.setting('p9', 'consoleClearedAt')).toBeNull();
+    } finally {
+      off();
+    }
   });
 
   it('defaults prefs for an unknown printer', () => {
