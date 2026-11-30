@@ -1,5 +1,5 @@
 import { onDestroy, untrack } from 'svelte';
-import { SeriesBuffer } from '../../shared/uplot-core';
+import { SeriesBuffer } from '../../shared/uplot-core/series-buffer';
 import type { PluginApi, MoonrakerProxyHandle } from '../../../plugin-sdk/src/types';
 import { createDelegateStore } from '../../shared/core-keeper/core-keeper';
 
@@ -46,6 +46,17 @@ function createHeaterCore(api: PluginApi, printerId: string, heaterName: string)
 
   let unsub: (() => void) | null = null;
   let generation = 0;
+  const unsubs: Array<() => void> = [];
+
+  // Klipper lifecycle events that can make the temperature history stale
+  // (restart resets the store; a reseed is needed to recover).
+  const KLIPPY_EVENTS = [
+    'notify_klippy_shutdown',
+    'notify_klippy_ready',
+    'notify_klippy_disconnected',
+    'notify_klippy_started',
+    'notify_config_changed',
+  ];
 
   function displayName(name: string): string {
     if (name === 'heater_bed') return 'Heater Bed';
@@ -71,15 +82,20 @@ function createHeaterCore(api: PluginApi, printerId: string, heaterName: string)
   }
 
   async function reseed(name: string, gen: number): Promise<void> {
+    // Placeholder core (no heater selected) must not hit the network.
+    if (!name) return;
     let store: any = null;
     try {
       store = await handle.request<any>('server.temperature_store');
     } catch {
-      return;
+      // Live subscription can still fill current values when history is unavailable.
+      store = null;
     }
-    if (gen !== generation || !store || typeof store !== 'object') return;
+    if (gen !== generation) return;
 
-    const entry = store[name];
+    // An empty store (or a missing entry) is normal right after a Klipper restart;
+    // keep the existing buffers and let live deltas refill them.
+    const entry = store && typeof store === 'object' ? store[name] : null;
     if (!entry || typeof entry !== 'object') return;
 
     const temps: number[] = entry?.temperatures ?? [];
@@ -148,7 +164,7 @@ function createHeaterCore(api: PluginApi, printerId: string, heaterName: string)
           if (s.power != null) b.power.push(t, s.power);
           tick++;
         },
-        { immediate: false },
+        { immediate: true }, // baseline snapshot seeds current values instantly, incl. after reconnect
       );
     } catch (e) {
       console.warn('[heaters] subscribe failed for', heaterName, e);
@@ -159,6 +175,28 @@ function createHeaterCore(api: PluginApi, printerId: string, heaterName: string)
   // Map (keep-alive) дольше эффекта, внутри которого его создали, и после
   // пересоздания эффекта осталось бы мёртвым.
   subscribe(++generation);
+  const gen = generation;
+
+  // Retry triggers: the first reseed can race Klipper startup (empty store) or a
+  // reconnect; without these the chart would stay empty until the heater is
+  // re-selected or the page reloaded. Mirrors the temperature widget's refresh.
+  unsubs.push(
+    handle.onReady(() => {
+      // onReady fires on every socket open (and immediately if already open).
+      if (gen === generation) void reseed(heaterName, gen);
+    }),
+    handle.onConnectionStatusChange((s) => {
+      // History collected before the disconnect is stale: refill from the store.
+      if (s === 'open' && gen === generation) void reseed(heaterName, gen);
+    }),
+  );
+  for (const ev of KLIPPY_EVENTS) {
+    unsubs.push(
+      handle.onNotify(ev, () => {
+        if (gen === generation) void reseed(heaterName, gen);
+      }),
+    );
+  }
 
   // Цвет --heat зависит от темы: обновляем у живого ядра.
   const offTheme = api.onThemeChange(() => {
@@ -169,6 +207,7 @@ function createHeaterCore(api: PluginApi, printerId: string, heaterName: string)
   function destroy(): void {
     generation++;
     if (unsub) { unsub(); unsub = null; }
+    for (const u of unsubs.splice(0)) u();
     offTheme();
     buffers.clear();
   }
