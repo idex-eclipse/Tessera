@@ -47,7 +47,7 @@
                     <ConsoleControls />
                     <ConsoleFilterMenu />
 
-                    <button class="btn btn-secondary" onclick={() => clearLines(view.printerId)}>
+                    <button class="btn btn-secondary" onclick={() => clearLines(api, view.printerId)}>
                       {i18n.t('console.clear')}
                     </button>
 

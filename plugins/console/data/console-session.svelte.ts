@@ -48,6 +48,12 @@ let connectedByPrinter = $state<Record<string, boolean>>({});
 let pausedByPrinter = $state<Record<string, boolean>>({});
 let printStateByPrinter = $state<Record<string, string>>({});
 
+// Newest entry time seen in the last successful gcode_store fetch (server clock).
+const lastStoreMaxTimeByPrinter = new Map<string, number>();
+// Cutoff set by Clear: refetches hide everything at or before it. Server times are used
+// (not Date.now()) so client/host clock skew cannot resurrect or swallow lines.
+const clearedAtByPrinter = new Map<string, number>();
+
 /** Защита от гонки ответов: применяется только самый свежий запрос store. */
 const loadSeq = new Map<string, number>();
 
@@ -83,18 +89,35 @@ export function isPrinting(printerId: string): boolean {
 }
 
 /**
- * Clears the local view and pauses auto-refresh until new activity,
- * so the console doesn't repopulate from the store on the next poll.
+ * Clears the local view and pauses auto-refresh until new activity.
+ * The pause only saves poll traffic; the actual hiding is done by a cutoff on
+ * server-side entry times, so the next command/response refetch shows only
+ * lines newer than the clear instead of resurrecting the whole store.
+ * The cutoff is persisted in the printer's settings, so the clear survives a
+ * page reload and applies on every device (the store itself is server-side
+ * and cannot be deleted — Moonraker has no such API). "Refresh" resets it.
  */
-export function clearLines(printerId: string): void {
+export function clearLines(api: PluginApi, printerId: string): void {
   loadSeq.set(printerId, (loadSeq.get(printerId) ?? 0) + 1); // ответ запроса «в полёте» устарел
+  // Fallback to the client clock only when nothing was ever fetched; that race is
+  // already covered by the loadSeq bump above.
+  const cutoff = lastStoreMaxTimeByPrinter.get(printerId) ?? Date.now() / 1000;
+  clearedAtByPrinter.set(printerId, cutoff);
+  api.settingsFor(printerId).set('consoleClearedAt', cutoff);
   storeLinesByPrinter[printerId] = [];
   pausedByPrinter[printerId] = true;
 }
 
-/** Принудительно перечитать store (снимает паузу после «Очистить»). */
+/**
+ * Принудительно перечитать store (снимает паузу после «Очистить»).
+ * Also resets the clear cutoff, so the full store history becomes visible again.
+ */
 export function refreshNow(api: PluginApi, printerId: string): void {
   pausedByPrinter[printerId] = false;
+  if (clearedAtByPrinter.has(printerId)) {
+    clearedAtByPrinter.delete(printerId);
+    api.settingsFor(printerId).set('consoleClearedAt', null);
+  }
   void refreshFromStore(api, printerId);
 }
 
@@ -193,7 +216,16 @@ async function refreshFromStore(api: PluginApi, printerId: string): Promise<void
     // за время запроса пришёл более свежий (или «Очистить») — этот ответ устарел
     if (loadSeq.get(printerId) !== seq) return;
     const entries: GcodeStoreEntry[] = Array.isArray(res) ? res : (res?.gcode_store ?? []);
-    storeLinesByPrinter[printerId] = mapEntries(entries);
+    let maxTime = lastStoreMaxTimeByPrinter.get(printerId) ?? 0;
+    for (const e of entries) {
+      if (e && typeof e.time === 'number' && e.time > maxTime) maxTime = e.time;
+    }
+    lastStoreMaxTimeByPrinter.set(printerId, maxTime);
+    // After Clear only entries newer than the cutoff are shown; without a cutoff the
+    // store is taken as-is (no `> 0` filter, which would drop entries missing `time`).
+    const cutoff = clearedAtByPrinter.get(printerId);
+    const visible = cutoff == null ? entries : entries.filter((e) => (e?.time ?? 0) > cutoff);
+    storeLinesByPrinter[printerId] = mapEntries(visible);
   } catch {
     // offline / klippy not ready — retry via onReady / poll
   }
@@ -244,6 +276,7 @@ function subscribeForPrinter(api: PluginApi, printerId: string): void {
 
   ensureHistoryLoaded(api, printerId);
   ensurePrefsLoaded(api, printerId);
+  ensureClearedAtLoaded(api, printerId);
 
   let h;
   try {
@@ -343,7 +376,28 @@ function dropPrinterState(printerId: string): void {
   delete pausedByPrinter[printerId];
   delete printStateByPrinter[printerId];
   loadSeq.delete(printerId);
+  lastStoreMaxTimeByPrinter.delete(printerId);
+  clearedAtByPrinter.delete(printerId);
   dropHints(printerId);
+}
+
+// ------------------------------------------------------------------
+// Persisted clear cutoff (survives reload, syncs across devices via settings)
+// ------------------------------------------------------------------
+
+const clearedAtLoaded = new Set<string>();
+
+/** Reads a persisted cutoff value; returns undefined for anything that is not a finite number. */
+function sanitizeClearedAt(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+function ensureClearedAtLoaded(api: PluginApi, printerId: string): void {
+  if (clearedAtLoaded.has(printerId)) return;
+  clearedAtLoaded.add(printerId);
+
+  const stored = sanitizeClearedAt(api.settingsFor(printerId).get('consoleClearedAt'));
+  if (stored !== undefined) clearedAtByPrinter.set(printerId, stored);
 }
 
 // ------------------------------------------------------------------
@@ -395,6 +449,12 @@ function reloadPrinterSettings(api: PluginApi, printerId: string): void {
     ? history.filter((s) => typeof s === 'string')
     : [];
   historyLoaded.add(printerId);
+
+  // A clear (or its reset via Refresh) done on another device arrives through settings sync.
+  const clearedAt = sanitizeClearedAt(settings.get('consoleClearedAt'));
+  if (clearedAt === undefined) clearedAtByPrinter.delete(printerId);
+  else clearedAtByPrinter.set(printerId, clearedAt);
+  clearedAtLoaded.add(printerId);
 
   prefsByPrinter[printerId] = sanitizePrefs(settings.get<Partial<ConsolePrefs>>('consolePrefs'));
   prefsLoaded.add(printerId);
