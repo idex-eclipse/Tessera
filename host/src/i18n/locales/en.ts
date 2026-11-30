@@ -71,6 +71,7 @@ const en: I18nMessages = {
     dismissAll: 'Dismiss all',
     hideToast: 'Hide notification',
     hideAllToasts: 'Hide all',
+    repeatCount: 'Occurrences: {count}',
     filterAll: 'All',
     settings: 'Settings',
     soundEnabled: 'Play sound on critical notifications',

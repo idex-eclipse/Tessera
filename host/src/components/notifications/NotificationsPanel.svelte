@@ -219,6 +219,14 @@
             <div class="notif-head">
               <div class="notif-meta">
                 <span class="sev">{ctx.i18n.t(`notifications.sev.${n.severity}`)}</span>
+                {#if n.count > 1}
+                  <span
+                    class="repeat-count"
+                    role="img"
+                    aria-label={ctx.i18n.t('notifications.repeatCount', { count: n.count })}
+                    dir="ltr"
+                  >×{n.count}</span>
+                {/if}
                 <span class="src">{sourceLabel(ctx, n)}</span>
                 {#if n.printerId}
                   <span
@@ -599,6 +607,17 @@
     white-space: pre-wrap;
     word-break: break-word;
     font-family: monospace;
+  }
+
+  /* Keep the count beside severity even when message text wraps in RTL. */
+  .repeat-count {
+    display: inline-block;
+    padding-inline: var(--space-xs);
+    border-radius: var(--radius-sm);
+    background: var(--bg-surface-active);
+    color: var(--text-primary);
+    white-space: nowrap;
+    unicode-bidi: isolate;
   }
 
 </style>

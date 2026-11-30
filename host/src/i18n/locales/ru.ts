@@ -68,6 +68,7 @@ const ru: I18nMessages = {
     dismissAll: 'Закрыть все',
     hideToast: 'Скрыть уведомление',
     hideAllToasts: 'Скрыть все',
+    repeatCount: 'Событий: {count}',
     filterAll: 'Все',
     settings: 'Настройки',
     soundEnabled: 'Звуковой сигнал на критических уведомлениях',

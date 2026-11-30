@@ -251,11 +251,16 @@ notification comes from or what Klipper is.
   shutdowns, TMC flags, host throttling, MCU and CAN problems, and the
   `M118 MPU_NOTIFY` macro echo for the user's own macros (see
   [plugin-api.md](plugin-api.md#notifications)).
-- Dedup (100 ms), the history cap (200), the toast cap (5), the ignore patterns
-  and the sound for `critical` live in the center and apply to every author alike.
-  Actions do not participate in deduplication or filtering.
-  Patterns and the sound flag are device-global (`settings.ui.notifications`); the
-  history lives in memory.
+- Dedup (100 ms), the history cap (200 groups), the toast cap (5 groups), the ignore
+  patterns and the sound for `critical` live in the center and apply to every author
+  alike. Dedup and stacking compare printer, author, severity, normalized text,
+  label and sanitized actions; ignore patterns still match only text. Accepted
+  repeats join one toast and history entry while less than 60 seconds have passed
+  since the last accepted repeat. Repeats dropped by dedup do not extend that window.
+  A group shows `×N`, moves to the top and becomes unread and visible again on a
+  repeat; the bell counts unread groups. Critical sound plays for each accepted
+  repeat. Patterns and the sound flag are device-global (`settings.ui.notifications`);
+  the history lives in memory.
 - Closing a toast, or using "Hide all" above multiple toasts, hides the pending
   popups and marks them read while keeping their history entries. Closing an entry
   in the list removes it and any matching toast; "Dismiss all" clears the entire

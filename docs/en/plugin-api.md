@@ -256,18 +256,22 @@ api.notifications.push({
   that report several kinds of events.
 - `printerId` attributes the message to a printer; by default it is the active one.
   A background monitor that watches several printers must pass it explicitly.
-- The same text from the same plugin for the same printer within 100 ms is shown
-  once. The user can filter messages by regular expression and enable a sound for
-  `critical`; both apply to all plugins.
+- Events with the same printer, plugin, severity, normalized text, label and
+  sanitized actions within 100 ms are deduplicated. Later matching events join one
+  toast and history entry while each accepted repeat arrives within 60 seconds of
+  the previous one. The group shows its occurrence count; deduplicated events do
+  not count or extend the window. The user can filter messages by regular expression
+  and enable a sound for `critical`; both apply to all plugins.
 - With `pluginApi: "0.14"`, `actions` may contain at most two registered Custom
   Elements owned by the publishing plugin. The host passes the author's `PluginApi`
   and a copied map of string `params`, but does not interpret the action or keep a
   callback. Malformed and unavailable elements are omitted without dropping the
   notification. The toast and history may mount independent instances at the same
-  time, so an action must not rely on singleton component state. Deduplication and
-  filters continue to use only the notification text.
-- Do not use it for chatter: every call adds a toast and a history entry. Report what
-  the user must notice (an alarm, a failure), not progress.
+  time, so an action must not rely on singleton component state. Sanitized actions
+  participate in deduplication and stacking; ignore filters still use only text.
+- Do not use it for chatter: each distinct group adds a toast and a history entry,
+  and a repeat can bring a hidden group back. Report what the user must notice
+  (an alarm, a failure), not progress.
 
 ### From Klipper macros: `M118 MPU_NOTIFY`
 
