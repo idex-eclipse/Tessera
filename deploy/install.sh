@@ -166,11 +166,6 @@ UNIT_SERVICE=/etc/systemd/system/tessera-ext.service
 UNIT_UPD_SOCKET=/etc/systemd/system/tessera-update-manager.socket
 UNIT_UPD_SERVICE=/etc/systemd/system/tessera-update-manager.service
 
-as_user() { # as_user "cmd" — always run as the printer owner
-  # Since running as root is forbidden, we are always the target user
-  bash -c "$1"
-}
-
 nginx_paths() {
   NGINX_AV=/etc/nginx/sites-available; NGINX_EN=/etc/nginx/sites-enabled
   [ -d /etc/nginx/sites-enabled ] || { NGINX_AV=/etc/nginx/conf.d; NGINX_EN=""; }
@@ -859,6 +854,38 @@ NGINX
 KLIPPER_INCLUDE='[include tessera-shell.cfg]'
 KLIPPER_COMMENT='# Tessera shell graphs (extension found)'
 
+# Klipper treats everything after the SAVE_CONFIG banner as generated data, so
+# keep our include above it even when repairing an older installation.
+ensure_klipper_include() {
+  local pcfg="$1" marker_line include_line tmp
+  if [ ! -f "$pcfg" ]; then
+    printf '%s\n%s\n' "$KLIPPER_COMMENT" "$KLIPPER_INCLUDE" > "$pcfg"
+    return
+  fi
+  # Resolve symlinks before replacing the file so printer.cfg links keep working.
+  pcfg="$(readlink -f -- "$pcfg")"
+  marker_line="$(grep -n -m1 -E '^#\*# <[-[:space:]]*SAVE_CONFIG[-[:space:]]*>' "$pcfg" | cut -d: -f1 || true)"
+  include_line="$(grep -n -m1 -F -x -- "$KLIPPER_INCLUDE" "$pcfg" | cut -d: -f1 || true)"
+  if [ -n "$include_line" ] && { [ -z "$marker_line" ] || [ "$include_line" -lt "$marker_line" ]; }; then
+    return
+  fi
+
+  tmp="$(mktemp "${pcfg}.tessera.XXXXXX")"
+  # Remove only Tessera's exact lines; leave Klipper's generated block intact.
+  if ! awk -v comment="$KLIPPER_COMMENT" -v include_text="$KLIPPER_INCLUDE" '
+    $0 == comment || $0 == include_text { next }
+    /^#\*# <[-[:space:]]*SAVE_CONFIG[-[:space:]]*>/ && !inserted {
+      print comment; print include_text; print ""; inserted = 1
+    }
+    { print }
+    END { if (!inserted) { print ""; print comment; print include_text } }
+  ' "$pcfg" > "$tmp" || ! chmod --reference="$pcfg" "$tmp"; then
+    rm -f -- "$tmp"
+    return 1
+  fi
+  mv -f -- "$tmp" "$pcfg"
+}
+
 step_klipper() {
   if [ "$SKIP_KLIPPER" = 1 ] || [ ! -d "$KLIPPER_CFG_DIR" ]; then
     warn "Klipper config skipped (SKIP_KLIPPER=1 or no $KLIPPER_CFG_DIR)"
@@ -899,8 +926,7 @@ CFG
 
   local pcfg="$KLIPPER_CFG_DIR/printer.cfg"
   if [ -f "$KLIPPER_DIR/klippy/extras/gcode_shell_command.py" ]; then
-    grep -qF "$KLIPPER_INCLUDE" "$pcfg" 2>/dev/null ||
-      as_user "printf '%s\n%s\n' '$KLIPPER_COMMENT' '$KLIPPER_INCLUDE' >> '$pcfg'"
+    ensure_klipper_include "$pcfg"
     log "tessera-shell.cfg included: gcode_shell_command extension found"
   else
     warn "Extension gcode_shell_command NOT found in $KLIPPER_DIR/klippy/extras/"

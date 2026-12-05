@@ -61,8 +61,11 @@ jobs:
         with:
           node-version: 22
       # Advice, not a gate: install.sh predates this check.
-      - run: shellcheck --severity=warning deploy/install.sh deploy/install-ext.sh tools/pack-release.sh deploy/tests/e2e.sh
+      - run: shellcheck --severity=warning deploy/install.sh deploy/install-ext.sh tools/pack-release.sh deploy/tests/e2e.sh deploy/tests/test_install_klipper.sh
         continue-on-error: true
+      # The standalone installer must place its include before Klipper's generated section.
+      - name: Klipper config tests
+        run: bash deploy/tests/test_install_klipper.sh
       - name: Python tests
         run: |
           status=0
