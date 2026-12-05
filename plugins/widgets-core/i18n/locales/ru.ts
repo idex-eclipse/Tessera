@@ -132,6 +132,8 @@ cp: {
       rowsNoFit: 'Строки не помещаются в виджет, показан крест.',
       step: 'Шаг, мм', feeds: 'Скорость перемещений', feedXY: 'Скорость по XY, мм/с', feedZ: 'Скорость по Z, мм/с',
       extrudeLen: 'Длина экструзии, мм', extrudeSpeed: 'Скорость экструзии, мм/с',
+      // Manual retract controls are separate from the firmware retraction section below.
+      manualRetractLen: 'Длина втягивания, мм', manualRetractSpeed: 'Скорость втягивания, мм/с',
       speed: 'Скорость', flow: 'Поток',
       'speed-flow': 'Скорость и поток',
       extrude: 'Выдавить', retract: 'Втянуть',

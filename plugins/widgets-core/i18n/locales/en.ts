@@ -132,6 +132,8 @@ export const en = {
       rowsNoFit: 'Rows do not fit in the widget, showing the cross pad.',
       step: 'Step, mm', feeds: 'Axes feed', feedXY: 'XY feed, mm/s', feedZ: 'Z feed, mm/s',
       extrudeLen: 'Extrude length, mm', extrudeSpeed: 'Extrude speed, mm/s',
+      // Manual retract controls are separate from the firmware retraction section below.
+      manualRetractLen: 'Retract length, mm', manualRetractSpeed: 'Retract speed, mm/s',
       speed: 'Speed', flow: 'Flow',
       'speed-flow': 'Speed & Flow',
       extrude: 'Extrude', retract: 'Retract',

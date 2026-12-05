@@ -51,7 +51,8 @@
 .mpu-field-legend {
   position: absolute;
   top: -8px;
-  left: 8px;
+  /* Keep labels on the inline start edge in both text directions. */
+  inset-inline-start: 8px;
   padding: 0 4px;
   background: var(--bg-surface);
   border-radius: 4px;

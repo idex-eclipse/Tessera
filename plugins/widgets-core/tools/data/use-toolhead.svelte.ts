@@ -10,6 +10,8 @@ import {
   createCoreKeeper,
   createDelegateStore,
 } from '../../../shared/core-keeper/core-keeper';
+import { asPositiveNumber } from '../../../shared/settings/parsers';
+import { manualExtrusionGcode } from '../lib/manual-extrusion';
 
 export const DEFAULT_STEPS = [0.1, 1, 10, 25, 50, 100];
 
@@ -648,9 +650,16 @@ function createToolheadCore(api: PluginApi, printerId: string) {
   const setFlow = (pct: number) => script(`M221 S${Math.round(pct)}`);
 
   function extrude(dir: 1 | -1): void {
-    const len = Number(settingsApi.get<number>('tools.extrudeLen') ?? 10);
-    const speed = Number(settingsApi.get<number>('tools.extrudeSpeed') ?? 5);
-    script(`M83\nG1 E${dir * len} F${Math.round(speed * 60)}`);
+    // Unset manual retract settings inherit the saved Extrude values for existing users.
+    const extrudeLength = asPositiveNumber(settingsApi.get<unknown>('tools.extrudeLen'), 10);
+    const extrudeSpeed = asPositiveNumber(settingsApi.get<unknown>('tools.extrudeSpeed'), 5);
+    const settings = {
+      extrudeLength,
+      extrudeSpeed,
+      retractLength: asPositiveNumber(settingsApi.get<unknown>('tools.manualRetractLen'), extrudeLength),
+      retractSpeed: asPositiveNumber(settingsApi.get<unknown>('tools.manualRetractSpeed'), extrudeSpeed),
+    };
+    script(manualExtrusionGcode(dir, settings));
   }
 
   const activateExtruder = (name: string) => script(`ACTIVATE_EXTRUDER EXTRUDER=${name}`);
