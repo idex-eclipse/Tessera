@@ -140,8 +140,13 @@
   // Reactive: follow printer switches and settings arriving from the DB (previously read once).
   const extLenSetting = useSetting(api, 'tools.extrudeLen', 10, asPositiveNumber);
   const extSpeedSetting = useSetting(api, 'tools.extrudeSpeed', 5, asPositiveNumber);
+  // Zero means "not configured": retain each existing Extrude value until Retract is edited.
+  const retLenSetting = useSetting(api, 'tools.manualRetractLen', 0, asPositiveNumber);
+  const retSpeedSetting = useSetting(api, 'tools.manualRetractSpeed', 0, asPositiveNumber);
   const extLen = $derived(extLenSetting.value);
   const extSpeed = $derived(extSpeedSetting.value);
+  const retLen = $derived(retLenSetting.value || extLen);
+  const retSpeed = $derived(retSpeedSetting.value || extSpeed);
 
   onDestroy(() => {
     if (hoverTimer) clearTimeout(hoverTimer);
@@ -608,12 +613,14 @@
                   </div>
                 {/if}
 
+                <!-- Wide: two parameter columns flank the actions. Narrow: each action follows its fields. -->
                 <div class="ext-grid">
-                  <label class="mpu-field">
+                  <label class="mpu-field ext-length">
                     <span class="mpu-field-legend">{i18n.t('widgets.tools.extrudeLen')}</span>
                     <input
                       class="mpu-input"
                       type="number"
+                      dir="ltr"
                       min="0.1"
                       step="any"
                       value={extLen}
@@ -622,21 +629,12 @@
                     <span class="mpu-field-unit">mm</span>
                   </label>
 
-                  <button
-                    class="btn ext-btn"
-                    disabled={store.coldBlocked()}
-                    title={store.coldBlocked() ? i18n.t('widgets.tools.cold') : ''}
-                    onclick={() => store.extrude(-1)}
-                  >
-                    {i18n.t('widgets.tools.retract')}
-                    <Icon name="chevron-up" size={14} />
-                  </button>
-
-                  <label class="mpu-field">
+                  <label class="mpu-field ext-speed">
                     <span class="mpu-field-legend">{i18n.t('widgets.tools.extrudeSpeed')}</span>
                     <input
                       class="mpu-input"
                       type="number"
+                      dir="ltr"
                       min="0.1"
                       step="any"
                       value={extSpeed}
@@ -646,13 +644,51 @@
                   </label>
 
                   <button
-                    class="btn ext-btn"
+                    class="btn ext-btn ext-action"
                     disabled={store.coldBlocked()}
                     title={store.coldBlocked() ? i18n.t('widgets.tools.cold') : ''}
                     onclick={() => store.extrude(1)}
                   >
                     {i18n.t('widgets.tools.extrude')}
                     <Icon name="chevron-down" size={14} />
+                  </button>
+
+                  <label class="mpu-field ret-length">
+                    <span class="mpu-field-legend">{i18n.t('widgets.tools.manualRetractLen')}</span>
+                    <input
+                      class="mpu-input"
+                      type="number"
+                      dir="ltr"
+                      min="0.1"
+                      step="any"
+                      value={retLen}
+                      onchange={(e) => setExt(retLenSetting, e.currentTarget.value)}
+                    />
+                    <span class="mpu-field-unit">mm</span>
+                  </label>
+
+                  <label class="mpu-field ret-speed">
+                    <span class="mpu-field-legend">{i18n.t('widgets.tools.manualRetractSpeed')}</span>
+                    <input
+                      class="mpu-input"
+                      type="number"
+                      dir="ltr"
+                      min="0.1"
+                      step="any"
+                      value={retSpeed}
+                      onchange={(e) => setExt(retSpeedSetting, e.currentTarget.value)}
+                    />
+                    <span class="mpu-field-unit">mm/s</span>
+                  </label>
+
+                  <button
+                    class="btn ext-btn ret-action"
+                    disabled={store.coldBlocked()}
+                    title={store.coldBlocked() ? i18n.t('widgets.tools.cold') : ''}
+                    onclick={() => store.extrude(-1)}
+                  >
+                    {i18n.t('widgets.tools.retract')}
+                    <Icon name="chevron-up" size={14} />
                   </button>
                 </div>
               </div>
@@ -1144,16 +1180,51 @@
     flex: 1 1 100px;
   }
 
+  .ext {
+    container: extrusion / inline-size;
+  }
+
+  /* Wide layout puts Retract above Extrude; the parameter columns mirror in RTL. */
   .ext-grid {
     display: grid;
-    grid-template-columns: minmax(100px, 1fr) minmax(0, 150px);
+    grid-template-columns: minmax(0, 1fr) minmax(110px, auto) minmax(0, 1fr);
+    grid-template-areas: 'ext-length ret-action ret-length' 'ext-speed ext-action ret-speed';
     gap: var(--space-sm);
     align-items: stretch;
+  }
+
+  .ext-length { grid-area: ext-length; }
+  .ext-speed { grid-area: ext-speed; }
+  .ext-action { grid-area: ext-action; }
+  .ret-length { grid-area: ret-length; }
+  .ret-speed { grid-area: ret-speed; }
+  .ret-action { grid-area: ret-action; }
+
+  .ext-grid .mpu-field {
+    min-width: 0;
+    min-height: 44px;
   }
 
   .ext-btn {
     margin-top: 8px;
     justify-content: space-between;
+    min-height: 44px;
+  }
+
+  /* Stack each operation at widget widths where long localized labels need more room. */
+  @container extrusion (max-width: 619px) {
+    .ext-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-areas: 'ext-length ext-speed' 'ext-action ext-action' 'ret-length ret-speed' 'ret-action ret-action';
+    }
+  }
+
+  /* A one-column layout keeps number fields and touch targets usable in small tiles. */
+  @container extrusion (max-width: 419px) {
+    .ext-grid {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-areas: 'ext-length' 'ext-speed' 'ext-action' 'ret-length' 'ret-speed' 'ret-action';
+    }
   }
 
   .home-row {

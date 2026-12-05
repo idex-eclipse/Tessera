@@ -1068,6 +1068,14 @@ The file to show comes in `?file=` (page) and `?preview=` (widget), as for the o
 | `camera-tabs` (since `@core/widgets` 3.1.0) | tab | append | extra views of the Camera widget; buttons appear in its header beside the built-in live camera tab |
 | `slider` | element | replacement | every slider of the plugin, in widgets and chips (see below) |
 
+The original `tools-extrude` section keeps separate length and speed settings for the manual
+Extrude and Retract buttons. Until each Retract field is changed, it follows the matching
+Extrude value (whose defaults are 10 mm and 5 mm/s). These controls send relative E moves;
+the `tools-retraction` section instead changes Klipper's optional `[firmware_retraction]`
+settings. In a narrow widget, each manual
+move's fields appear above its button.
+In a wide widget, the Retract button sits above Extrude between the parameter columns.
+
 **Replace the header together with the body.** The buttons and menus of a header (the edit
 mode of Macros, the view and column menus of Temperature, the camera list, and so on) drive
 the state of the *original* body. If an extension replaces `widget-<name>` and leaves
