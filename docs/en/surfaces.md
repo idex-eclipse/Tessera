@@ -872,6 +872,8 @@ at the caret, Ctrl+O opens its file, Ctrl+F searches, Ctrl+H replaces, Ctrl+S sa
 F1 opens section help, and Escape closes the innermost popup or editor. Ctrl is
 Command on Apple platforms for the new editor commands. Their bindings work only
 while the editor is active, except search, which also serves the Config file table.
+Search highlights every matching text fragment in `.cfg`, other text files and
+read-only logs; the match selected with Enter or the search arrows is emphasized.
 When suggestions are open, Up and Down select an item and Enter or Tab inserts it.
 Otherwise Tab inserts four spaces at the cursor, or prefixes each selected line
 with four spaces; Shift+Tab removes up to four leading spaces. The caret follows
