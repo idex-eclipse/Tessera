@@ -481,6 +481,12 @@ After installation the `tessera` command opens the same menu.
 | **S) Settings** | branch (list of branches with a published build; Update is offered after a change), plugins by URL, installing plugins from the UI and updating Tessera from the UI (applied at once) |
 | **E) Extensions** | the `tessera-ext` plugin manager |
 
+When `gcode_shell_command` is installed, Install and Update add
+`[include tessera-shell.cfg]` to `printer.cfg` before Klipper's generated `SAVE_CONFIG`
+section. An existing include below that section is moved above it on the next
+run; the generated calibration values are preserved. Apply `FIRMWARE_RESTART`
+when ready after the config changes.
+
 Navigation works like kiauh: type a letter or number, then press Enter. Each action
 runs on its own: an error ends the action and returns to the menu.
 
