@@ -12,6 +12,7 @@
   import Loader from '../loader/Loader.svelte';
   import ColorPickerMenu from '../color-picker/ColorPickerMenu.svelte';
   import { highlightKlipperLines, highlightPlainLines, toRenderLines } from './highlight';
+  import { highlightSearchLines, type SearchMatch } from './search-highlight';
   import {
     TOKEN_KEYS,
     effectiveColor,
@@ -408,10 +409,10 @@
     : new Map<number, 'added' | 'removed' | 'changed'>());
   let compareHunks = $derived(compareMode && compareBackup ? configDiffHunks(compareBackup.text, text) : []);
   let html = $derived.by(() => {
-    const lines = toRenderLines(
+    const lines = highlightSearchLines(toRenderLines(
       lang === 'klipper' ? highlightKlipperLines(text) : highlightPlainLines(text),
       text,
-    );
+    ), text, matches, activeMatchIdx);
     // Keep the syntax layer under the same textarea while comparison changes live.
     return lines.map((line, index) => {
       const mark = currentLineMarks.get(index + 1);
@@ -839,22 +840,19 @@
   // ------------------------------------------------------------------
 
   let searchOpen = $state(false);
+  let searchBarHeight = $state(0);
   let replaceMode = $state(false);
   let query = $state('');
   let replaceWith = $state('');
   let caseSensitive = $state(false);
   let matchIdx = $state(-1);
-
-  interface Match {
-    start: number;
-    end: number;
-  }
+  let selectedMatchStart = $state(-1);
 
   let matches = $derived.by(() => {
-    if (!searchOpen || !query) return [] as Match[];
+    if (!searchOpen || !query) return [] as SearchMatch[];
     const hay = caseSensitive ? text : text.toLowerCase();
     const needle = caseSensitive ? query : query.toLowerCase();
-    const out: Match[] = [];
+    const out: SearchMatch[] = [];
     let i = hay.indexOf(needle);
     while (i !== -1 && out.length < 5000) {
       out.push({ start: i, end: i + needle.length });
@@ -862,6 +860,8 @@
     }
     return out;
   });
+  // A document edit can move a match; avoid painting a stale numbered selection.
+  let activeMatchIdx = $derived(matchIdx >= 0 && matches[matchIdx]?.start === selectedMatchStart ? matchIdx : -1);
 
   function openSearch(replace: boolean): void {
     searchOpen = true;
@@ -877,6 +877,7 @@
     searchOpen = false;
     replaceMode = false;
     matchIdx = -1;
+    selectedMatchStart = -1;
     // The search input is removed; keep the next editor shortcut inside the modal context.
     void tick().then(() => { if (cmView) cmView.focus(); else inputEl?.focus(); });
   }
@@ -889,11 +890,24 @@
   }
 
   function scrollToShow(idx: number): void {
-    if (cmView) { cmView.dispatch({ selection: { anchor: idx }, scrollIntoView: true }); return; }
+    // CodeMirror already scrolls the complete selected range in gotoMatch.
+    if (cmView) return;
     const line = text.slice(0, idx).split('\n').length - 1;
     const lh = lineHeightPx();
     const viewH = inputEl?.clientHeight ?? preEl?.clientHeight ?? 0;
     setScrollTop(Math.max(0, line * lh - viewH / 2));
+    const selectedIndex = matchIdx;
+    // The painted span supplies the horizontal position even for read-only logs.
+    void tick().then(() => {
+      if (matchIdx !== selectedIndex || !preEl) return;
+      const mark = preEl.querySelector<HTMLElement>(`[data-search-index="${selectedIndex}"]`);
+      if (!mark) return;
+      const bounds = mark.getBoundingClientRect();
+      const viewport = preEl.getBoundingClientRect();
+      if (bounds.left >= viewport.left && bounds.right <= viewport.right) return;
+      preEl.scrollLeft += bounds.left - viewport.left - preEl.clientWidth / 4;
+      if (inputEl) inputEl.scrollLeft = preEl.scrollLeft;
+    });
   }
 
   function gotoMatch(i: number): void {
@@ -903,8 +917,8 @@
     }
     matchIdx = ((i % matches.length) + matches.length) % matches.length;
     const m = matches[matchIdx]!;
-    // подсветка текущего совпадения — выделением в textarea
-    // (selection-фон виден даже при прозрачном тексте)
+    selectedMatchStart = m.start;
+    // Keep the native selection for copy and replace alongside the painted match.
     if (inputEl) {
       inputEl.focus();
       inputEl.setSelectionRange(m.start, m.end);
@@ -915,12 +929,21 @@
     scrollToShow(m.start);
   }
 
+  /** A first backward step starts at the last match instead of skipping it. */
+  function moveMatch(direction: -1 | 1): void {
+    if (matches.length === 0) return;
+    gotoMatch(activeMatchIdx < 0
+      ? (direction === -1 ? matches.length - 1 : 0)
+      : activeMatchIdx + direction);
+  }
+
   function replaceCurrent(): void {
     if (readonly || matches.length === 0) return;
-    const m = matches[matchIdx] ?? matches[0];
+    const m = matches[activeMatchIdx] ?? matches[0];
     if (!m) return;
+    const nextIndex = activeMatchIdx < 0 ? 0 : activeMatchIdx;
     replaceRange(m.start, m.end, replaceWith);
-    gotoMatch(matchIdx); // пересчёт и выбор следующего совпадения на той же позиции
+    gotoMatch(nextIndex); // Recount matches and select the next one at this position.
   }
 
   function replaceAll(): void {
@@ -935,6 +958,7 @@
     // одной операцией — один шаг undo
     replaceRange(0, text.length, parts.join(''));
     matchIdx = -1;
+    selectedMatchStart = -1;
   }
 
   // ------------------------------------------------------------------
@@ -1945,7 +1969,8 @@
             <div title={title}>{title}</div>
           </div>
         {/if}
-        <div class="code-wrap" class:compare-active={compareMode && !!compareBackup && !narrow} dir="ltr">
+        <div class="code-wrap" class:compare-active={compareMode && !!compareBackup && !narrow}
+          class:search-open={searchOpen} style:--search-clearance="calc({searchBarHeight}px + var(--space-md))" dir="ltr">
           {#if compareMode && compareBackup && !narrow}
             <div class="compare-backup" class:with-actions={!readonly} bind:this={comparePaneEl} aria-label={compareBackup.path}>
               <ConfigCompareView before={compareBackup.text} after={text} {lang} />
@@ -1977,6 +2002,7 @@
           <div class="code-area">
             {#if useCodeMirror}
               <ConfigCodeMirror bind:view={cmView} value={text} {readonly} {peek}
+                searchMatches={matches} activeSearchMatch={activeMatchIdx}
                 allowManagedHotkeys={hostManagedHotkeys}
                 snapshot={editorSnapshot} onSnapshot={(state) => { if (filePath) onEditorSnapshot?.(filePath, state); }}
                 compareMarks={currentLineMarks}
@@ -1996,6 +2022,7 @@
             <!-- цветной слой ПОД textarea -->
             <pre
               class="code-view"
+              dir="ltr"
               aria-hidden="true"
               bind:this={preEl}
               onclick={onPreClick}
@@ -2008,6 +2035,7 @@
               <!-- The input must receive the buffer itself; the syntax layer only paints behind it. -->
               <textarea
                 class="code-input"
+                dir="ltr"
                 value={text}
                 spellcheck="false"
                 bind:this={inputEl}
@@ -2028,14 +2056,14 @@
 
             <!-- поиск / замена -->
             {#if searchOpen}
-              <div class="search-bar" role="search" dir={uiDir}>
+              <div class="search-bar" role="search" dir={uiDir} bind:clientHeight={searchBarHeight}>
                 <div class="sb-row">
                   <input
                     class="sb-input"
                     bind:this={searchInputEl}
                     placeholder={i18n.t('ft.search')}
                     bind:value={query}
-                    oninput={() => (matchIdx = -1)}
+                    oninput={() => { matchIdx = -1; selectedMatchStart = -1; }}
                     onkeydown={(e) => {
                       e.stopPropagation();
                       if (e.key === 'Escape') {
@@ -2043,12 +2071,12 @@
                         closeSearch();
                       } else if (e.key === 'Enter') {
                         e.preventDefault();
-                        gotoMatch(matchIdx + (e.shiftKey ? -1 : 1));
+                        moveMatch(e.shiftKey ? -1 : 1);
                       }
                     }}
                   />
                   <span class="sb-count">
-                    {query ? `${matches.length > 0 ? matchIdx + 1 : 0}/${matches.length}` : ''}
+                    {query ? `${matches.length > 0 ? activeMatchIdx + 1 : 0}/${matches.length}` : ''}
                   </span>
                   <button
                     class="sb-btn"
@@ -2057,14 +2085,15 @@
                     onclick={() => {
                       caseSensitive = !caseSensitive;
                       matchIdx = -1;
+                      selectedMatchStart = -1;
                     }}
                   >
                     Aa
                   </button>
-                  <button class="sb-btn" title={i18n.t('ft.prevMatch')} onclick={() => gotoMatch(matchIdx - 1)}>
+                  <button class="sb-btn" title={i18n.t('ft.prevMatch')} onclick={() => moveMatch(-1)}>
                     <Icon name="chevron-up" size={14} />
                   </button>
-                  <button class="sb-btn" title={i18n.t('ft.nextMatch')} onclick={() => gotoMatch(matchIdx + 1)}>
+                  <button class="sb-btn" title={i18n.t('ft.nextMatch')} onclick={() => moveMatch(1)}>
                     <Icon name="chevron-down" size={14} />
                   </button>
                   {#if !readonly}
@@ -2356,6 +2385,9 @@
     display: flex;
   }
   .code-wrap.compare-active { inset-block-start: 2rem; }
+  /* Search takes its measured height above both panes, so first-line matches stay visible. */
+  .code-wrap.search-open { inset-block-start: var(--search-clearance); }
+  .code-wrap.compare-active.search-open { inset-block-start: calc(2rem + var(--search-clearance)); }
   /* Labels sit outside both scroll areas so their first code lines stay aligned. */
   .compare-headings {
     position: absolute;
@@ -2514,6 +2546,10 @@
     background: var(--bg-surface);
   }
 
+  /* The painted spans stay under the transparent textarea and preserve token colors. */
+  .code-view :global(.search-match) { background: var(--accent-subtle-strong); }
+  .code-view :global(.search-match.active) { outline: 1px solid var(--accent); background: var(--bg-surface-active); }
+
   /* прозрачный текст, видна только каретка; лежит СВЕРХУ */
   .code-input {
     position: absolute; inset: 0;
@@ -2536,13 +2572,13 @@
     tab-size: 4;
     -moz-tab-size: 4;
   }
-  .code-input::selection { background: rgba(78, 161, 255, 0.35); color: transparent; }
+  .code-input::selection { background: var(--accent-subtle-strong); color: transparent; }
 
   /* -------- панель поиска/замены -------- */
   .search-bar {
     position: absolute;
-    top: var(--space-sm);
-    right: var(--space-md);
+    top: calc(var(--space-sm) - var(--search-clearance));
+    inset-inline-end: var(--space-md);
     z-index: 20;
     display: flex;
     flex-direction: column;
@@ -2878,8 +2914,8 @@
   .editor-overlay.narrow .dev-key { flex-basis: 84px; }
 
   .editor-overlay.narrow .search-bar {
-    left: var(--space-sm);
-    right: var(--space-sm);
+    /* Logical insets keep the search controls inside both RTL and LTR narrow editors. */
+    inset-inline: var(--space-sm);
   }
   .editor-overlay.narrow .sb-input {
     flex: 1;

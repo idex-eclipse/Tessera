@@ -6,6 +6,7 @@
   import { closeBrackets } from '@codemirror/autocomplete';
   import { keymap } from '@codemirror/view';
   import { highlightKlipperLines } from './highlight';
+  import type { SearchMatch } from './search-highlight';
   import { runConfigTab } from './config-code-indent';
 
   /** Serialized CodeMirror history lets each cfg tab keep undo and redo across remounts. */
@@ -42,6 +43,8 @@
     onEditorKey,
     onCompletionKey,
     compareMarks = new Map(),
+    searchMatches = [],
+    activeSearchMatch = -1,
     snapshot,
     onSnapshot,
   }: {
@@ -57,6 +60,8 @@
     onEditorKey: (event: KeyboardEvent) => boolean;
     onCompletionKey: (key: string) => boolean;
     compareMarks?: Map<number, 'added' | 'removed' | 'changed'>;
+    searchMatches?: readonly SearchMatch[];
+    activeSearchMatch?: number;
     snapshot?: EditorSnapshot;
     onSnapshot?: (state: EditorSnapshot) => void;
   } = $props();
@@ -65,6 +70,7 @@
   let externalUpdate = false;
   const readonlySlot = new Compartment();
   const compareSlot = new Compartment();
+  const searchSlot = new Compartment();
 
   /** Reuse the established Klipper tokenizer so custom token colors match the old editor. */
   function syntaxMarks(text: string) {
@@ -225,6 +231,7 @@
         readonlySlot.of(EditorState.readOnly.of(readonly)),
         peekField,
         compareSlot.of(EditorView.decorations.of(Decoration.none)),
+        searchSlot.of(EditorView.decorations.of(Decoration.none)),
         syntaxField,
         EditorView.decorations.from(syntaxField),
         EditorView.updateListener.of((update) => {
@@ -295,6 +302,18 @@
         .range(editor.state.doc.line(number).from));
     editor.dispatch({ effects: compareSlot.reconfigure(EditorView.decorations.of(Decoration.set(lines, true))) });
   });
+
+  $effect(() => {
+    const editor = view;
+    if (!editor) return;
+    // Reconfigure one decoration layer so search changes never reset undo history.
+    const ranges = searchMatches.flatMap((match, index) =>
+      match.start >= 0 && match.end <= editor.state.doc.length && match.end > match.start
+        ? [Decoration.mark({ class: index === activeSearchMatch
+          ? 'cm-search-match cm-search-match-active' : 'cm-search-match' }).range(match.start, match.end)]
+        : []);
+    editor.dispatch({ effects: searchSlot.reconfigure(EditorView.decorations.of(Decoration.set(ranges, true))) });
+  });
 </script>
 
 <div class="cm-mount" bind:this={mount} dir="ltr"></div>
@@ -326,6 +345,8 @@
   .cm-mount :global(.cm-compare-added) { background: color-mix(in srgb, var(--success) 18%, var(--bg-surface)); }
   .cm-mount :global(.cm-compare-removed) { background: color-mix(in srgb, var(--danger) 14%, var(--bg-surface)); }
   .cm-mount :global(.cm-compare-changed) { background: color-mix(in srgb, var(--accent) 18%, var(--bg-surface)); }
+  .cm-mount :global(.cm-search-match) { background: var(--accent-subtle-strong); }
+  .cm-mount :global(.cm-search-match-active) { outline: 1px solid var(--accent); background: var(--bg-surface-active); }
   .cm-mount :global(.cm-peek) { background: var(--bg-surface); border: 1px solid var(--accent); border-radius: var(--radius-md); box-shadow: var(--shadow-md); min-width: 0; overflow: hidden; }
   .cm-mount :global(.cm-peek-head) { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); padding: var(--space-sm); background: var(--bg-surface-hover); }
   .cm-mount :global(.cm-peek-head span) { flex: 1; min-width: 9ch; overflow-wrap: anywhere; }
