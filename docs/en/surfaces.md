@@ -1145,3 +1145,7 @@ declares all three). A plugin that does not declare them keeps the built-in beha
   same as `file-editor`.
 - A dialog of a contribution must live in the browser's top layer (`<dialog>.showModal()`), see
   "Other rules".
+
+## Plugin-owned actions
+
+A plugin can bind its own page or widget button with `api.actions.view(element)` after mount. The host supplies the originating surface and target printer. The extension-point contract for external contributions is independent. [Plugin-owned actions](plugin-api.md#plugin-owned-actions)

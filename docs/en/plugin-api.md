@@ -81,6 +81,68 @@ interface PrinterInfo { id: string; name: string; url: string }
 
 ---
 
+## Plugin-owned actions
+
+Plugin API 1.3 lets a plugin share an operation between its own buttons and keyboard bindings. Console uses this for its page and widget. Contributions to another plugin belong to the separate extension-point contract.
+
+```json
+{
+  "pluginApi": "1.3",
+  "actions": [
+    { "id": "refresh", "target": "printer", "titleKey": "acme.refresh", "handler": "refresh" }
+  ],
+  "hotkeys": [{ "id": "refresh", "action": "refresh", "scope": "plugin", "keys": "Alt+R" }]
+}
+```
+
+```ts
+/** Queries the printer selected at invocation, including after asynchronous work. */
+export async function refresh(api: PluginApi, ctx: ActionContext, signal: AbortSignal) {
+  if (!ctx.printerId || signal.aborted) return;
+  const handle = api.moonrakerFor(ctx.printerId);
+  const info = await handle.request('printer.info');
+  if (!signal.aborted) displayInfo(ctx.printerId, info);
+}
+
+/** Connect a mounted button and release its subscription on unmount. */
+function bindRefresh(api: PluginApi, button: HTMLButtonElement) {
+  const view = api.actions.view(button);
+  const render = () => { button.disabled = !view.state('refresh').enabled; };
+  const click = () => { void view.invoke('refresh'); };
+  render();
+  const off = api.actions.onChange(render);
+  button.addEventListener('click', click);
+  return () => { off(); button.removeEventListener('click', click); };
+}
+```
+
+The manifest handler receives `(api, context, signal)`. The optional `isEnabled` export receives `(api, context)` and must return a boolean synchronously. Use the stable local ID (lowercase letters, digits and hyphens, starting with a letter). The host supplies the owner. Translate `titleKey` and optional `descriptionKey` through the plugin locale. An action may have any number of buttons and named bindings.
+
+For runtime operations set `manifest.setupActions` to a synchronous module export receiving `api`. It runs once on enable, before a page is opened, and may return a cleanup function. Call `api.actions.register({ id, titleKey, target, execute, isEnabled? }, bindings?)` from setup or from a mounted UI. Here `execute(context, signal)` and `isEnabled(context)` close over the plugin API. Each binding references that action. Registration returns an idempotent disposer. A duplicate ID throws and leaves the previous operation running. Disable or reload revokes the whole generation, including listeners. Call `api.actions.invalidate()` when plugin data changes availability.
+
+```ts
+/** This plugin mounts a single editor. Its shortcut exists only while that editor is open. */
+function mountEditorAction(api: PluginApi, input: HTMLInputElement) {
+  const view = api.actions.view(input);
+  const remove = api.actions.register({
+    id: 'select-text', target: 'view', titleKey: 'acme.selectText',
+    isEnabled: ctx => ctx.viewId === view.id && input.value.length > 0,
+    execute: () => input.select(),
+  }, [{ id: 'select-text', action: 'select-text', scope: 'plugin', allowInInputs: true }]);
+  const changed = () => api.actions.invalidate();
+  input.addEventListener('input', changed);
+  return () => {
+    input.removeEventListener('input', changed);
+    remove();
+  };
+}
+```
+
+
+Targets are `app`, `printer` and `view`. The host captures `printerId`, `pageId`, `viewId` and a copy of the string map passed to `invoke(id, params)`. A printer target requires a configured printer. A view target requires a live, visible plugin surface. Resolve views after mounting. Select rows by stable item IDs in params. Use the captured printer for every subsequent request, setting and notification. Switching tabs does not retarget running work.
+
+A pending action is busy per app, printer or view according to its target. The returned Promise resolves to `done`, `busy`, `unavailable`, `cancelled` or `failed`. Return the actual Promise from the handler. Unmounting cancels view operations. Unregistering cancels outstanding operations of that registration. Check the abort signal before later side effects. Requests already delivered to Moonraker keep their normal semantics.
+
 ## Printers
 
 ### `printer`

@@ -1,8 +1,6 @@
 # Hotkeys
 
-The host listens to `keydown` on `window` and invokes plugin handlers and its own
-navigation actions. A plugin declares hotkeys **declaratively**, in the manifest;
-the user can reassign or disable any of them in **Settings → Hotkeys**.
+The host routes `keydown` events to navigation commands and plugin bindings. Declare bindings in `manifest.hotkeys` or register them with a plugin action at runtime. Users can reassign or disable either kind in **Settings → Hotkeys**.
 
 ## Declaration
 
@@ -24,8 +22,8 @@ the user can reassign or disable any of them in **Settings → Hotkeys**.
 |---|---|---|
 | `id` | yes | identifier within the plugin |
 | `scope` | yes | `global`, `dashboard` or `plugin` (see below) |
-| `keys` | yes | the combination; must parse (see "Writing combinations") |
-| `handler` | yes | the name of an entry-module export |
+| `keys` | for `handler` | the default combination; must parse (see "Writing combinations") |
+| `handler` or `action` | exactly one | entry-module handler export or local action ID |
 | `titleKey` | no | i18n key of the description for Settings and About |
 | `allowInInputs` | no | whether to fire inside input fields (see below) |
 | `when` | no | since Plugin API 1.1, `editor` or `page-or-editor` for a `plugin`-scoped binding |
@@ -142,7 +140,7 @@ itself and "fleet" (see below).
 
 ## Input fields
 
-If focus is in an `input`, `textarea`, `select` or `contenteditable`, by default
+Action bindings require `allowInInputs: true` in editable fields. For handler bindings, if focus is in an `input`, `textarea`, `select` or `contenteditable`, by default
 only combinations with `Ctrl`, `Alt` or `Meta` fire. Single keys and `Shift+key`
 do not fire in input fields — that is normal text entry.
 
@@ -224,3 +222,7 @@ provides the hint to the user.
 - Always set `titleKey`: without it Settings shows only the `id`.
 - A handler should be fast and idempotent; start long operations and return a
   Promise without blocking the thread.
+
+## Plugin-owned actions
+
+For an action binding, use a local `action` ID in place of `handler`. Omit `keys` to offer an unassigned shortcut. Use distinct binding IDs for multiple shortcuts. Action bindings opt in to editable fields with `allowInInputs: true`. The host checks availability before consuming the event and leaves native button activation, IME and AltGraph input alone. Settings refuses reserved shortcuts and warns about combinations a browser may take. [Plugin-owned actions](plugin-api.md#plugin-owned-actions)

@@ -238,3 +238,7 @@ Nothing else. Printer data (files, history, temperatures) lives in Moonraker/Kli
 host does not duplicate it and does not read it for its own UI. The fleet search
 index (tags and the name of the file being printed, published by fleet panels) is
 kept in memory only and is never persisted.
+
+## Plugin-owned actions
+
+Action shortcuts use the same device-wide overrides, export and import. An override survives plugin removal and applies when the same binding ID returns. Settings asks for confirmation before saving a conflicting assignment. [Plugin-owned actions](plugin-api.md#plugin-owned-actions)

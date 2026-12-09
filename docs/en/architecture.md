@@ -43,15 +43,14 @@ pool: Map<printerUrl, MoonrakerProxy>      ← infrastructure, not host state
 The entry point is [`host/src/main.ts`](../../host/src/main.ts):
 
 1. The stores are created in this order: `settings` → `printerManager` → `registry` →
-   `ui` → `i18n` → `loader` (+ `guardAgent`) → `router`.
+   `ui` → `i18n` → `loader` (+ `guardAgent`) → `router`. Then `createAppContext` builds the action registry, keyboard manager and other host services before plugin activation.
 2. The **core plugins** (`loader.registerCorePlugin(manifest, module)`) and their
    locales are registered. This is static code in the host bundle; they are not
    written to `localStorage`.
 3. `await loader.loadEnabledPlugins()` — loads **remote plugins** from
    `mpu:v2:plugins`: `fetch` the manifest → `import(entry)` → merge locales →
    sanitize → registry → guards. A failure of one plugin does not block the others.
-4. `App.svelte` is mounted. It creates the `LayoutEditor`, the `HotkeyManager` (and
-   starts it), the fleet index and the `AppContext`, and renders the shell.
+4. `App.svelte` provides the context, starts the keyboard listener and renders the shell.
 
 Offline **does not break loading**: connections come up in the background.
 
@@ -59,7 +58,7 @@ Offline **does not break loading**: connections come up in the background.
 
 An object with dependencies that `App.svelte` puts into the Svelte context:
 `settings`, `printerManager`, `registry`, `ui`, `i18n`, `loader`, `router`,
-`hotkeys`, `fleetIndex`, `editor`, `extensions`, `notifications`. Host components get it through `getAppContext()`. Plugins **do not see**
+`actions`, `hotkeys`, `fleetIndex`, `editor`, `extensions`, `notifications`. Host components get it through `getAppContext()`. Plugins **do not see**
 it: they have only `PluginApi`.
 
 ## The core layer ([`host/src/core/`](../../host/src/core))
@@ -340,3 +339,7 @@ docs/            this documentation (ru/ and en/)
 dialogs, parsers). It is **not** a data channel between plugins but UI bricks that the
 core plugins import statically. A remote plugin does not use this code: it is
 self-contained and carries its dependencies in its bundle.
+
+## Plugin-owned actions
+
+The bootstrap creates the host context and action registry before module activation. The loader stages each generation, then publishes its operations. UI surfaces and the keyboard manager invoke the same owner-scoped executor. [Plugin-owned actions](plugin-api.md#plugin-owned-actions)

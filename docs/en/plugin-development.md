@@ -313,7 +313,7 @@ are free-form. It is enforced by `plugins/shared/__tests__/plugin-structure.test
 plugins/<id>/
   index.ts  manifest.ts            registration of the custom elements; the manifest
   types.ts                         types shared by several layers (local types stay next to their module)
-  guards.ts  hotkeys.ts            contracts re-exported by index.ts
+  guards.ts  hotkeys.ts  actions.ts            contracts re-exported by index.ts
   notifications.ts                 optional autonomous notification producer: subscriptions,
                                    parsing, detector state and publishing
   fleet-index.ts                   System-only fleet status index
@@ -446,7 +446,7 @@ manifest; the host itself ignores them, and they are not in the SDK type.
 
 `pluginApi` is the version of the plugin contract the plugin needs: `PluginApi`, the
 manifest and the CE contract. The host keeps its own in `plugin-sdk/src/api-level.ts`
-(`PLUGIN_API`, now `1.2`; Settings → About shows it).
+(`PLUGIN_API`, now `1.3`; Settings → About shows it).
 
 - **MINOR** grows with every backward-compatible addition: a new `PluginApi` method, a
   manifest field or surface. **MAJOR** is reserved for incompatible changes.
@@ -475,6 +475,7 @@ manifest and the CE contract. The host keeps its own in `plugin-sdk/src/api-leve
 | `1.0` | removed `api.moonraker()`, `api.settings` and `useMoonraker`; `moonrakerFor` and `settingsFor` require explicit printer IDs |
 | `1.1` | optional `hotkeys[].when` for contextual editor bindings ([hotkeys.md](hotkeys.md#modal-editor-bindings)) |
 | `1.2` | optional `printerPanels[].defaultSize` for new or reset fleet layouts |
+| `1.3` | [Plugin-owned actions](plugin-api.md#plugin-owned-actions) |
 
 ### Dependencies
 

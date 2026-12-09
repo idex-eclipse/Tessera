@@ -441,6 +441,8 @@ Guards are declarative matchers on the request **method string** (e.g. `printer.
 <a id="hotkeys-api"></a>
 ### Hotkeys API
 
+Plugin API 1.3 lets a plugin share an operation between its own buttons and keyboard bindings. Console uses this for its page and widget. Contributions to another plugin belong to the separate extension-point contract. [Plugin-owned actions](docs/en/plugin-api.md#plugin-owned-actions)
+
 Shortcuts are declarative, like guards:
 
 ```json

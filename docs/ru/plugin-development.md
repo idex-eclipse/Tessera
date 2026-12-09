@@ -313,7 +313,7 @@ const stop = watchSettings(api, () => { cfg = readCfg(); }); // перечита
 plugins/<id>/
   index.ts  manifest.ts            регистрация custom elements; манифест
   types.ts                         типы, общие для нескольких слоёв (локальные остаются рядом с модулем)
-  guards.ts  hotkeys.ts            контракты, которые реэкспортирует index.ts
+  guards.ts  hotkeys.ts  actions.ts            контракты, которые реэкспортирует index.ts
   notifications.ts                 необязательный автономный producer уведомлений: подписки,
                                    парсинг, состояние детекторов и публикация
   fleet-index.ts                   индекс статусов флита только для System
@@ -447,7 +447,7 @@ interface PluginManifest {
 
 `pluginApi` — версия контракта плагинов, которая нужна плагину: `PluginApi`, манифест и
 CE-контракт. Своя версия у хоста — в `plugin-sdk/src/api-level.ts` (`PLUGIN_API`,
-сейчас `1.2`; её показывает Settings → About).
+сейчас `1.3`; её показывает Settings → About).
 
 - **MINOR** растёт при каждом обратно совместимом добавлении: новый метод `PluginApi`,
   поле или поверхность манифеста. **MAJOR** зарезервирован для несовместимых изменений.
@@ -476,6 +476,7 @@ CE-контракт. Своя версия у хоста — в `plugin-sdk/src/
 | `1.0` | удалены `api.moonraker()`, `api.settings` и `useMoonraker`; `moonrakerFor` и `settingsFor` требуют явный ID принтера |
 | `1.1` | необязательное поле `hotkeys[].when` для контекстных сочетаний редактора ([hotkeys.md](hotkeys.md#клавиши-модального-редактора)) |
 | `1.2` | необязательное поле `printerPanels[].defaultSize` для новых и сброшенных fleet-раскладок |
+| `1.3` | [Собственные действия плагина](plugin-api.md#собственные-действия-плагина) |
 
 ### Зависимости
 

@@ -80,6 +80,68 @@ interface PrinterInfo { id: string; name: string; url: string }
 
 ---
 
+## Собственные действия плагина
+
+Plugin API 1.3 позволяет плагину вызывать одну операцию из собственных кнопок и по горячей клавише. Так работают страница и виджет Console. Вклад в интерфейс другого плагина оформляется через отдельный контракт точек расширений.
+
+```json
+{
+  "pluginApi": "1.3",
+  "actions": [
+    { "id": "refresh", "target": "printer", "titleKey": "acme.refresh", "handler": "refresh" }
+  ],
+  "hotkeys": [{ "id": "refresh", "action": "refresh", "scope": "plugin", "keys": "Alt+R" }]
+}
+```
+
+```ts
+/** Queries the printer selected at invocation, including after asynchronous work. */
+export async function refresh(api: PluginApi, ctx: ActionContext, signal: AbortSignal) {
+  if (!ctx.printerId || signal.aborted) return;
+  const handle = api.moonrakerFor(ctx.printerId);
+  const info = await handle.request('printer.info');
+  if (!signal.aborted) displayInfo(ctx.printerId, info);
+}
+
+/** Connect a mounted button and release its subscription on unmount. */
+function bindRefresh(api: PluginApi, button: HTMLButtonElement) {
+  const view = api.actions.view(button);
+  const render = () => { button.disabled = !view.state('refresh').enabled; };
+  const click = () => { void view.invoke('refresh'); };
+  render();
+  const off = api.actions.onChange(render);
+  button.addEventListener('click', click);
+  return () => { off(); button.removeEventListener('click', click); };
+}
+```
+
+Экспорт из манифеста получает `(api, context, signal)`. Необязательный экспорт `isEnabled(api, context)` синхронно возвращает boolean. Локальный ID начинается со строчной латинской буквы и может содержать строчные буквы, цифры и дефис. Владельца задаёт хост. Для подписи и описания используются `titleKey` и необязательный `descriptionKey` из локали плагина. На одну операцию могут ссылаться несколько кнопок и именованных клавиатурных назначений.
+
+Для динамической регистрации укажите в `manifest.setupActions` имя синхронного экспорта, принимающего `api`. Он вызывается при включении до посещения страницы и может вернуть функцию очистки. При активации или из смонтированного UI вызовите `api.actions.register({ id, titleKey, target, execute, isEnabled? }, bindings?)`. В этой форме `execute(context, signal)` и `isEnabled(context)` получают API из замыкания. Каждая переданная привязка ссылается на это действие. Возвращённая функция снимает регистрацию, повторный вызов безопасен. Дубликат ID вызывает исключение и сохраняет действующую регистрацию. Выключение и перезагрузка отзывают поколение и подписки. После изменения доступности в данных плагина вызовите `api.actions.invalidate()`.
+
+```ts
+/** This plugin mounts a single editor. Its shortcut exists only while that editor is open. */
+function mountEditorAction(api: PluginApi, input: HTMLInputElement) {
+  const view = api.actions.view(input);
+  const remove = api.actions.register({
+    id: 'select-text', target: 'view', titleKey: 'acme.selectText',
+    isEnabled: ctx => ctx.viewId === view.id && input.value.length > 0,
+    execute: () => input.select(),
+  }, [{ id: 'select-text', action: 'select-text', scope: 'plugin', allowInInputs: true }]);
+  const changed = () => api.actions.invalidate();
+  input.addEventListener('input', changed);
+  return () => {
+    input.removeEventListener('input', changed);
+    remove();
+  };
+}
+```
+
+
+Цели действия — `app`, `printer`, `view`. Хост фиксирует `printerId`, `pageId`, `viewId` и копию строковых параметров из `invoke(id, params)`. Принтерная операция требует существующего принтера, операция представления — живой видимой поверхности. Получайте view после монтирования элемента, передавайте устойчивый ID выбранной строки в params. В последующих запросах, настройках и уведомлениях используйте зафиксированный принтер. Смена вкладки сохраняет адресата операции.
+
+Пока работает обработчик, повтор блокируется на уровне приложения, целевого принтера или представления. Promise возвращает `done`, `busy`, `unavailable`, `cancelled` или `failed`. Возвращайте Promise фактической операции. Демонтаж отменяет действия представления, снятие регистрации отменяет все её текущие вызовы. Перед последующими побочными эффектами проверяйте сигнал. Уже доставленный в Moonraker запрос сохраняет обычную семантику.
+
 ## Принтеры
 
 ### `printer`
