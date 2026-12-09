@@ -29,8 +29,9 @@
  *   1.0 — active-printer moonraker() and settings removed; explicit printer IDs are required
  *   1.1 — editor-aware plugin hotkeys
  *   1.2 — printerPanels[].defaultSize
+ *   1.3 — plugin-owned actions and action hotkey bindings
  */
-export const PLUGIN_API = '1.2';
+export const PLUGIN_API = '1.3';
 
 export const LEGACY_PLUGIN_API = '0.7';
 

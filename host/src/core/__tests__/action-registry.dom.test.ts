@@ -12,7 +12,7 @@ import { MemoryStorage } from '../storage';
 
 const url = 'http://localhost/plugins/sample/manifest.json';
 const manifest: PluginManifest = {
-  id: 'example/sample', name: 'Sample', entry: 'index.js', version: '1.0.0', pluginApi: '1.2',
+  id: 'example/sample', name: 'Sample', entry: 'index.js', version: '1.0.0', pluginApi: '1.3',
   pages: [{ id: 'sample', titleKey: 'sample.title', element: 'example-page' }],
   actions: [{ id: 'refresh', titleKey: 'sample.refresh', target: 'printer', handler: 'run', isEnabled: 'enabled' }],
   setupActions: 'setup',

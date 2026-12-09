@@ -575,6 +575,12 @@ class DependencyVersionTests(Base):
 class VersionedRegistryTests(Base):
     """A version history chooses one compatible release for every install path."""
 
+    @property
+    def newer_plugin_api(self):
+        """Keep the incompatibility fixtures one minor ahead of the running host."""
+        major, minor = ext.parse_plugin_api(ext.HOST_PLUGIN_API)
+        return f'{major}.{minor + 1}'
+
     def publish_version(self, pid, version, directory, plugin_api=None, dependencies=None):
         previous = next((e for e in self.entries if e['id'] == pid), None)
         files = extension_files(pid, version, dependencies=dependencies)
@@ -597,7 +603,7 @@ class VersionedRegistryTests(Base):
 
     def test_newer_plugin_api_falls_back_and_status_has_one_row(self):
         self.publish_version('acme/hello', '1.0.0', 'hello')
-        self.publish_version('acme/hello', '2.0.0', 'hello', plugin_api='1.3')
+        self.publish_version('acme/hello', '2.0.0', 'hello', plugin_api=self.newer_plugin_api)
         registry = ext.load_registries()
         rows = ext.collect_status(registry['plugins'], {}, registry['sources'])
         self.assertEqual(len(rows), 1)
@@ -630,7 +636,7 @@ class VersionedRegistryTests(Base):
 
     def test_core_and_transitive_dependency_fallback(self):
         self.publish_version('acme/owner', '1.0.0', 'owner')
-        self.publish_version('acme/owner', '2.0.0', 'owner', plugin_api='1.3')
+        self.publish_version('acme/owner', '2.0.0', 'owner', plugin_api=self.newer_plugin_api)
         self.publish_version('acme/hello', '1.0.0', 'hello', dependencies={'acme/owner': '1.0.0'})
         self.publish_version('acme/hello', '2.0.0', 'hello', dependencies={'acme/owner': '2.0.0'})
         with self.quiet():
@@ -700,7 +706,7 @@ class VersionedRegistryTests(Base):
             release('acme/root', '1.0.0', {'acme/owner': '1.0.0', 'acme/other': '1.0.0'}),
             release('acme/owner', '2.0.0', {'acme/other': '2.0.0'}),
             release('acme/owner', '1.0.0', {'acme/other': '1.0.0'}),
-            release('acme/other', '2.0.0', api='1.3'),
+            release('acme/other', '2.0.0', api=self.newer_plugin_api),
             release('acme/other', '1.0.0'),
         ]
         _root, chosen, order, missing = ext.resolve_plan('acme/root', entries, {})
