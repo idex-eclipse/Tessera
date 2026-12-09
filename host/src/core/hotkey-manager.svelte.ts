@@ -366,6 +366,19 @@ export function createHotkeyManager(deps: HotkeyManagerDeps) {
     start,
     handleKeydown,
     checkConflicts,
+    /** Previews reassignment with the same scope and conflict rules used for dispatch. */
+    previewConflicts(key: string, keys: string): string[] {
+      const matches = (entry: HotkeyEntry) => hotkeyKey(entry.pluginId, entry.contribution.id) === key;
+      const entry = baseEntries.find(matches);
+      if (!entry) return [];
+      const candidate = { ...entry, contribution: { ...entry.contribution, keys } };
+      const preview = analyzeHotkeys([...effectiveEntries.filter(other => !matches(other)), candidate]);
+      const conflict = preview.conflicts.find(group =>
+        group.members.some(member => hotkeyKey(member.pluginId, member.id) === key));
+      return (conflict?.members ?? [])
+        .filter(member => hotkeyKey(member.pluginId, member.id) !== key)
+        .map(member => `${member.pluginId}/${member.id}`);
+    },
     /**
      * Приостанавливает срабатывание хоткеев (запись новой комбинации в Settings).
      * Возвращает функцию возобновления.

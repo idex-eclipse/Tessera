@@ -5,12 +5,13 @@
   import { confirm } from '../../components/confirm/confirm-dialog.svelte.ts';
   import { HOST_HOTKEY_OWNER } from '../../core/host-hotkeys';
   import type { HotkeyItem } from '../../core/hotkey-manager.svelte.ts';
-  import { comboFromEvent, displayCombo, formatCombo, parseCombo } from '../../core/hotkeys';
+  import { actionComboPolicy, comboFromEvent, displayCombo, formatCombo, parseCombo } from '../../core/hotkeys';
 
   const { hotkeys, settings, loader, i18n } = getAppContext();
 
   /** Ключ записываемой сейчас клавиши (null — запись не идёт). */
   let recordingKey = $state<string | null>(null);
+  let message = $state('');
   let resume: (() => void) | null = null;
 
   interface Group {
@@ -63,13 +64,15 @@
 
   function startRecording(item: HotkeyItem): void {
     if (recordingKey) stopRecording();
+    message = '';
     recordingKey = item.key;
     // Пока идёт запись, хоткеи хоста и плагинов не срабатывают.
     resume = hotkeys.suspend();
     window.addEventListener('keydown', onRecordKey, true);
   }
 
-  function onRecordKey(event: KeyboardEvent): void {
+  async function onRecordKey(event: KeyboardEvent): Promise<void> {
+    if (event.repeat || event.isComposing || event.getModifierState?.('AltGraph') || ['Process', 'Dead'].includes(event.key)) return;
     event.preventDefault();
     event.stopPropagation();
 
@@ -81,8 +84,22 @@
     const combo = comboFromEvent(event);
     if (!combo || !recordingKey) return; // только модификатор — ждём основную клавишу
 
-    settings.setHotkeyOverride(recordingKey, formatCombo(combo));
+    const keys = formatCombo(combo);
+    const key = recordingKey;
+    const item = hotkeys.items.find(row => row.key === key);
+    if (item?.action && actionComboPolicy(keys) === 'blocked') {
+      message = i18n.t('settings.hotkeys.blocked');
+      return;
+    }
+    message = item?.action && actionComboPolicy(keys) === 'warning' ? i18n.t('settings.hotkeys.warning') : '';
     stopRecording();
+    // Release keyboard capture before opening the accessible confirmation dialog.
+    const overlaps = hotkeys.previewConflicts(key, keys);
+    if (overlaps.length && !await confirm({
+      title: i18n.t('settings.hotkeys.title'),
+      message: i18n.t('settings.hotkeys.confirmConflict', { with: overlaps.join(', ') }),
+    })) return;
+    settings.setHotkeyOverride(key, keys);
   }
 
   function toggleDisabled(item: HotkeyItem): void {
@@ -104,7 +121,10 @@
   });
 </script>
 
+<svelte:window onblur={stopRecording} />
+<svelte:document onvisibilitychange={() => { if (document.hidden) stopRecording(); }} />
 <div class="section">
+  {#if message}<p role="status">{message}</p>{/if}
   <div class="section-head">
     <p class="hint">{i18n.t('settings.hotkeys.hint')}</p>
     <button class="btn btn-secondary" disabled={!hasCustomized} onclick={resetAll}>
@@ -140,7 +160,7 @@
             {#if recording}
               <kbd class="recording">{i18n.t('settings.hotkeys.pressKeys')}</kbd>
             {:else}
-              <kbd class:muted={item.userDisabled}>{show(item.keys)}</kbd>
+              <kbd class:muted={item.userDisabled}>{item.keys ? show(item.keys) : i18n.t('settings.hotkeys.unassigned')}</kbd>
               {#if item.customized && !item.userDisabled}
                 <span class="default" title={i18n.t('settings.hotkeys.default')}>
                   ({show(item.defaultKeys)})

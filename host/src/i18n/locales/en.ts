@@ -123,7 +123,12 @@ const en: I18nMessages = {
     pages: 'Pages',
     dashboard: 'Dashboard',
     hotkeys: {
+      unassigned: 'Unassigned',
+      blocked: 'This combination is reserved.',
+      confirmConflict: 'This combination overlaps with {with}. Save it and disable the conflicting shortcuts?',
+      warning: 'Your browser or operating system may intercept this combination.',
       failed: 'Action {id} failed.',
+
       title: 'Hotkeys',
       hint: 'Click “Change” and press the new key combination (Esc cancels). If two hotkeys end up on the same combination, both are disabled.',
       hostGroup: 'Navigation (host)',
