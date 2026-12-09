@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { tick } from 'svelte';
 import type { ActionContext, PluginApi, PluginManifest } from '../../../../plugin-sdk/src/types';
 import { createActionRegistry, mountActionSurface } from '../action-registry.svelte';
 import { createGuardAgent } from '../guard-agent';
+import { createHotkeyManager } from '../hotkey-manager.svelte';
+import { actionComboPolicy } from '../hotkeys';
 import { createPluginLoader } from '../plugin-loader.svelte';
 import { createPluginRegistry } from '../plugin-registry.svelte';
 import { createSettingsStore } from '../settings-store.svelte';
@@ -13,6 +16,7 @@ const manifest: PluginManifest = {
   pages: [{ id: 'sample', titleKey: 'sample.title', element: 'example-page' }],
   actions: [{ id: 'refresh', titleKey: 'sample.refresh', target: 'printer', handler: 'run', isEnabled: 'enabled' }],
   setupActions: 'setup',
+  hotkeys: [{ id: 'reload', action: 'refresh', scope: 'plugin' }],
 };
 
 /** Exercises remote install, reload, keyboard dispatch and per-surface invocation together. */
@@ -39,13 +43,47 @@ async function fixture() {
   document.body.append(button);
   const unmount = mountActionSurface(api, button, () => 'A');
   const view = api.actions.view(button);
-  return { api, actions, loader, fetchManifest, run, errors, cleanup, setup, settings, view, button, unmount,
+  const keys = createHotkeyManager({
+    registry, actions, getOverrides: () => settings.ui.hotkeyOverrides, getModule: loader.getModule,
+    getRoute: () => ({ kind: 'plugin-page', pageId: 'sample', printerId: printer, query: {} }),
+    getApi: () => api, appliesToActivePrinter: () => true,
+  });
+  return { api, actions, loader, fetchManifest, run, errors, cleanup, setup, settings, keys, view, button, unmount,
     switchPrinter() { printer = 'B'; }, disable() { enabled = false; } };
 }
 
 afterEach(() => { document.body.replaceChildren(); });
 
 describe('plugin-owned actions', () => {
+  it('shares one operation between a button and reassigned physical key and leaves rejected input alone', async () => {
+    const f = await fixture();
+    const stop = f.keys.start();
+    try {
+      f.button.onclick = () => { void f.view.invoke('refresh'); };
+      f.button.click();
+      await tick();
+      f.settings.setHotkeyOverride('example/sample:reload', 'Alt+R');
+      const press = (el: HTMLElement, options: KeyboardEventInit = {}) => {
+        const e = new KeyboardEvent('keydown', { bubbles: true, composed: true, cancelable: true,
+          code: 'KeyR', key: 'к', altKey: true, ...options });
+        el.dispatchEvent(e);
+        return e.defaultPrevented;
+      };
+      expect(press(f.button)).toBe(true);
+      await tick();
+      expect(f.run.mock.calls.map(call => call[1].printerId)).toEqual(['A', 'A']);
+      const input = document.createElement('input');
+      f.button.after(input);
+      expect(press(input)).toBe(false);
+      expect(press(f.button, { isComposing: true })).toBe(false);
+      expect(press(f.button, { repeat: true })).toBe(false);
+      f.disable();
+      expect(press(f.button)).toBe(false);
+      expect(await f.view.invoke('refresh')).toBe('unavailable');
+      expect(f.run).toHaveBeenCalledTimes(2);
+    } finally { stop(); }
+  });
+
   it('copies item parameters, pins printer A across an await and releases busy after failure', async () => {
     const f = await fixture();
     let finish!: () => void;
@@ -116,7 +154,21 @@ describe('plugin-owned actions', () => {
     finish(structuredClone(manifest));
     await pending;
     expect(f.actions.has(manifest.id, 'refresh')).toBe(false);
+    expect(f.keys.items).toEqual([]);
     expect(f.setup).toHaveBeenCalledTimes(1);
+  });
+
+  it('targets the focused fleet printer without exposing another plugin’s view', async () => {
+    const f = await fixture();
+    const other = document.createElement('button');
+    document.body.append(other);
+    const unmount = mountActionSurface({} as PluginApi, other, () => 'fleet-B');
+    const stop = f.keys.start();
+    try {
+      f.settings.setHotkeyOverride('example/sample:reload', 'Alt+R');
+      other.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, code: 'KeyR', key: 'r', altKey: true }));
+      expect(f.run.mock.calls[0]![1]).toMatchObject({ printerId: 'fleet-B', viewId: null });
+    } finally { stop(); unmount(); }
   });
 
   it('preserves an active registration when Settings reconciles the installed plugin list', async () => {
@@ -149,5 +201,11 @@ describe('plugin-owned actions', () => {
     expect(f.actions.apiFor(manifest.id)).not.toBe(generation);
     f.loader.uninstallRemotePlugin(url);
     expect(f.actions.bindings).toEqual([]);
+  });
+
+  it('refuses reserved and unknown new bindings and allows named physical keys', () => {
+    for (const key of ['Mod+W', 'Ctrl+Tab', 'Alt+F4', 'Meta+Q', 'NoSuchKey']) expect(actionComboPolicy(key)).toBe('blocked');
+    for (const key of ['F2', 'Ctrl+Shift+ArrowLeft', 'Alt+K', 'Mod+/', 'Space', 'Escape']) expect(actionComboPolicy(key)).toBe('ok');
+    expect(actionComboPolicy('F12')).toBe('warning');
   });
 });

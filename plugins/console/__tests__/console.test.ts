@@ -388,7 +388,7 @@ describe('manifest', () => {
   it('declares exported handlers, an existing page and titled hotkeys', () => {
     const exported = hotkeys as Record<string, unknown>;
     for (const h of consoleManifest.hotkeys ?? []) {
-      expect(typeof exported[h.handler]).toBe('function');
+      expect(typeof exported[h.handler!]).toBe('function');
       expect(h.titleKey?.startsWith('console.hotkeys.')).toBe(true);
     }
     const open = consoleManifest.hotkeys?.find((h) => h.id === 'open-console');

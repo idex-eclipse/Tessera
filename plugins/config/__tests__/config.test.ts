@@ -121,7 +121,7 @@ describe('manifest', () => {
   it('every guard and hotkey handler is exported by the plugin modules', () => {
     const exported = { ...hotkeys, guardCriticalConfig } as Record<string, unknown>;
     for (const g of configManifest.guards ?? []) expect(typeof exported[g.handler]).toBe('function');
-    for (const h of configManifest.hotkeys ?? []) expect(typeof exported[h.handler]).toBe('function');
+    for (const h of configManifest.hotkeys ?? []) expect(typeof exported[h.handler!]).toBe('function');
   });
 
   it('declares the requested keys and does not conflict with the host navigation keys', () => {

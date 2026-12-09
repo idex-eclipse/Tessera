@@ -48,7 +48,7 @@ export function createAppContext(deps: Pick<AppContext, 'settings' | 'printerMan
   });
 
   const hotkeys = createHotkeyManager({
-    registry,
+    registry, actions,
     getRoute: () => router.route,
     getModule: (pluginId) => loader.getModule(pluginId),
     getApi: (pluginId) => getPluginApi(ctx, pluginId),

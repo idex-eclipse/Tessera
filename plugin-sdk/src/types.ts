@@ -250,7 +250,7 @@ export interface ActionHotkey extends Omit<LegacyHotkeyContribution, 'handler' |
 }
 
 /** Legacy handlers keep receiving the original keyboard event. */
-export type HotkeyContribution = LegacyHotkeyContribution;
+export type HotkeyContribution = LegacyHotkeyContribution | ActionHotkey;
 
 /** Immutable target and selection captured before dispatch. */
 export interface ActionContext {

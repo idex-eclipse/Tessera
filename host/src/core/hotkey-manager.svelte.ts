@@ -2,6 +2,7 @@ import type { PluginApi } from '../../../plugin-sdk/src/types';
 
 import {
   analyzeHotkeys,
+  actionComboPolicy,
   eventMatches,
   hasCommandModifier,
   type HotkeyAnalysis,
@@ -43,6 +44,7 @@ export interface HotkeyManagerDeps {
     getHotkeys(): RegisteredHotkey[];
     getPages(): RegisteredPage[];
   };
+  actions?: Pick<import('./action-registry.svelte').ActionRegistry, 'has' | 'title' | 'bindings' | 'shortcut'>;
   getRoute(): Route;
   /** Экспорт entry-модуля плагина по имени (loader.getModule). */
   getModule(pluginId: string): unknown;
@@ -78,7 +80,8 @@ export interface HotkeyItem {
   scope: HotkeyScope;
   titleKey?: string;
   /** Комбинация из манифеста / хоста. */
-  defaultKeys: string;
+  defaultKeys: string | null;
+  action?: string;
   /** Действующая комбинация (с учётом переопределения); null — отключена пользователем. */
   keys: string | null;
   /** Каноничная запись действующей комбинации. */
@@ -126,7 +129,9 @@ export function createHotkeyManager(deps: HotkeyManagerDeps) {
   // Плагин не может выдать себя за хост: его вклады с владельцем '@host' отбрасываются.
   const baseEntries: HotkeyEntry[] = $derived([
     ...hostEntries,
-    ...deps.registry.getHotkeys().filter((h) => h.pluginId !== HOST_HOTKEY_OWNER),
+    ...[...deps.registry.getHotkeys(), ...(deps.actions?.bindings ?? [])].filter(h =>
+      h.pluginId !== HOST_HOTKEY_OWNER && (!h.contribution.action || deps.actions?.has(h.pluginId, h.contribution.action))),
+
   ]);
 
   /**
@@ -139,9 +144,9 @@ export function createHotkeyManager(deps: HotkeyManagerDeps) {
     for (const entry of baseEntries) {
       const override = overrides[hotkeyKey(entry.pluginId, entry.contribution.id)];
       if (override === null) continue;
-      if (typeof override === 'string' && parseCombo(override)) {
+      if (typeof override === 'string' && (!entry.contribution.action || actionComboPolicy(override) !== 'blocked') && parseCombo(override)) {
         out.push({ ...entry, contribution: { ...entry.contribution, keys: override } });
-      } else {
+      } else if (entry.contribution.keys) {
         out.push(entry);
       }
     }
@@ -157,7 +162,7 @@ export function createHotkeyManager(deps: HotkeyManagerDeps) {
       const key = hotkeyKey(entry.pluginId, id);
       const override = overrides[key];
       const userDisabled = override === null;
-      const validOverride = typeof override === 'string' && parseCombo(override) !== null;
+      const validOverride = typeof override === 'string' && (!entry.contribution.action || actionComboPolicy(override) !== 'blocked') && parseCombo(override) !== null;
 
       const binding = analysis.bindings.find(
         (b) => b.pluginId === entry.pluginId && b.contribution.id === id,
@@ -171,9 +176,10 @@ export function createHotkeyManager(deps: HotkeyManagerDeps) {
         pluginId: entry.pluginId,
         id,
         scope,
-        titleKey,
-        defaultKeys,
-        keys: userDisabled ? null : validOverride ? override : defaultKeys,
+        titleKey: titleKey ?? (entry.contribution.action && deps.actions?.title(entry.pluginId, entry.contribution.action)),
+        action: entry.contribution.action,
+        defaultKeys: defaultKeys ?? null,
+        keys: userDisabled ? null : validOverride ? override : defaultKeys ?? null,
         canonical: binding?.canonical ?? null,
         customized: userDisabled || validOverride,
         userDisabled,
@@ -223,6 +229,7 @@ export function createHotkeyManager(deps: HotkeyManagerDeps) {
 
   function resolveHandler(binding: HotkeyBinding): HotkeyHandlerFn | null {
     const name = binding.contribution.handler;
+    if (!name) return null;
     const fn = (deps.getModule(binding.pluginId) as Record<string, unknown> | null | undefined)?.[name];
     if (typeof fn === 'function') return fn as HotkeyHandlerFn;
 
@@ -242,14 +249,36 @@ export function createHotkeyManager(deps: HotkeyManagerDeps) {
     const editable = isEditableTarget(event);
     const owner = editorOwner(event);
 
-    for (const binding of analysis.bindings) {
-      if (!binding.enabled) continue;
-      if (editorCapture !== (owner !== null && Boolean(binding.contribution.when))) continue;
-      if (!eventMatches(event, binding.combo)) continue;
-      // В полях ввода: по умолчанию только комбинации с Ctrl/Alt/Meta; allowInInputs переопределяет.
-      const allowInInputs = binding.contribution.allowInInputs ?? hasCommandModifier(binding.combo);
-      if (editable && !allowInInputs) continue;
-      if (!isInScope(binding, owner)) continue;
+    if (event.getModifierState?.('AltGraph') || ['Dead', 'Process'].includes(event.key)) return false;
+    const route = deps.getRoute();
+    const pagePlugin = route.kind === 'plugin-page' ? pageOwner(route.pageId) : null;
+    const path = event.composedPath?.() ?? [];
+    const element = typeof Element === 'undefined' ? undefined : path.find(node => node instanceof Element) as Element | undefined;
+    const modal = typeof document === 'undefined' ? null : [...document.querySelectorAll<HTMLElement>('dialog[open], [aria-modal="true"]')].reverse()
+      .find(el => el.getClientRects().length > 0);
+    const candidates = analysis.bindings.filter(binding => {
+      if (!binding.enabled || !eventMatches(event, binding.combo) || !isInScope(binding, owner)) return false;
+      if (editorCapture !== (owner !== null && Boolean(binding.contribution.when))) return false;
+      const isAction = Boolean(binding.contribution.action);
+      if (editable && !(binding.contribution.allowInInputs ?? (!isAction && hasCommandModifier(binding.combo)))) return false;
+      if (isAction && (element?.closest('[inert]') || modal && (!path.includes(modal) || !owner) ||
+          element?.closest('button, [role="button"]') && ['Enter', ' '].includes(event.key))) return false;
+      // For actions the registry checks the actual target, which may be another fleet printer.
+      return isAction || binding.pluginId === HOST_HOTKEY_OWNER || deps.appliesToActivePrinter(binding.pluginId);
+    });
+    // Mounted plugins can overlap despite being disjoint in the static scope matrix.
+    let selected = candidates;
+    if (candidates.length > 1) {
+      selected = candidates.filter(b => b.pluginId === pagePlugin);
+      if (!selected.length) {
+        const focused = path.find(node => typeof HTMLElement !== 'undefined' && node instanceof HTMLElement &&
+          'api' in node) as (HTMLElement & { api?: PluginApi }) | undefined;
+        selected = candidates.filter(b => b.pluginId === focused?.api?.pluginId);
+      }
+      if (selected.length !== 1) return false;
+    }
+    for (const binding of selected) {
+      if (binding.contribution.action) return deps.actions?.shortcut(binding.pluginId, binding.contribution.action, event) ?? false;
       if (binding.pluginId === HOST_HOTKEY_OWNER) {
         const host = hostByKey.get(binding.contribution.id);
         if (!host) continue;

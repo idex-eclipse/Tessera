@@ -207,7 +207,7 @@ describe('manifest', () => {
   it('declares exported handlers, titled hotkeys and an existing page', () => {
     const exported = hotkeys as Record<string, unknown>;
     for (const h of gcodePreviewManifest.hotkeys ?? []) {
-      expect(typeof exported[h.handler]).toBe('function');
+      expect(typeof exported[h.handler!]).toBe('function');
       expect(h.titleKey?.startsWith('gcodePreview.hotkeys.')).toBe(true);
     }
     expect(gcodePreviewManifest.hotkeys?.find((h) => h.id === 'open-preview')).toMatchObject({

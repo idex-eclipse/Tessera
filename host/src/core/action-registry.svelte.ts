@@ -253,7 +253,28 @@ export function createActionRegistry(deps: ActionDeps) {
       }
     } catch (error) { dispose(); throw error; }
 
-    return { api, operations, dispose, notify };
+    function shortcut(id: string, event: KeyboardEvent) {
+      const origin = event.composedPath?.().find(node => node instanceof Element);
+      const focused = origin instanceof Element ? surfaceOf(origin) : undefined;
+      if (focused && origin instanceof Element && !visible(origin)) return false;
+      // A global binding may originate in a different plugin's fleet tile. Carry its printer only.
+      const printerId = focused ? focused.printer() : deps.activePrinter();
+      const surface = focused && surfaces.has(focused) ? focused : undefined;
+      let call = resolve(id, { surface, printerId });
+      if (!surface && !call) {
+        const candidates = [...surfaces]
+          .filter(s => s.printer() === printerId)
+          .map(s => resolve(id, { surface: s }))
+          .filter(candidate => candidate !== undefined);
+        if (candidates.length !== 1) return false;
+        call = candidates[0];
+      }
+      if (!call || call.op.running.has(call.key)) return false;
+      event.preventDefault();
+      void start(call);
+      return true;
+    }
+    return { api, operations, dispose, shortcut, notify };
   }
 
   function drop(id: string) {
@@ -271,6 +292,7 @@ export function createActionRegistry(deps: ActionDeps) {
     apiFor: (owner: string) => owners.get(owner)?.api,
     has: (owner: string, id: string) => owners.get(owner)?.operations.has(id) ?? false,
     title: (owner: string, id: string) => owners.get(owner)?.operations.get(id)?.definition.titleKey,
+    shortcut: (owner: string, id: string, event: KeyboardEvent) => owners.get(owner)?.shortcut(id, event) ?? false,
     invalidate() { for (const owner of owners.values()) owner.notify(); },
     get bindings() {
       return [...owners].flatMap(([pluginId, owner]) => [...owner.operations.values()].flatMap(op =>

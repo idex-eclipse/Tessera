@@ -158,7 +158,7 @@ describe('manifest', () => {
   it('every guard and hotkey handler is exported by the plugin modules', () => {
     const exported = { ...hotkeys, guardNo3mfPrint } as Record<string, unknown>;
     for (const g of jobsManifest.guards ?? []) expect(typeof exported[g.handler]).toBe('function');
-    for (const h of jobsManifest.hotkeys ?? []) expect(typeof exported[h.handler]).toBe('function');
+    for (const h of jobsManifest.hotkeys ?? []) expect(typeof exported[h.handler!]).toBe('function');
   });
 
   it('does not conflict with the host keys, nor with the config plugin (same Ctrl+F on different pages)', () => {

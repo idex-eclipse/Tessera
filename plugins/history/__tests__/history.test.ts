@@ -281,7 +281,7 @@ describe('hotkeys', () => {
       ['Alt+ArrowRight', 'plugin', 'hotkeyTabRight'],
     ]);
     for (const entry of tabs) {
-      expect(typeof (hotkeys as Record<string, unknown>)[entry.handler], entry.handler).toBe('function');
+      expect(typeof (hotkeys as Record<string, unknown>)[entry.handler!], entry.handler).toBe('function');
     }
   });
 
@@ -305,7 +305,7 @@ describe('manifest', () => {
   it('every guard and hotkey handler is exported by the plugin modules', () => {
     const exported = { ...hotkeys, guardHistoryOwnerOnly } as Record<string, unknown>;
     for (const g of historyManifest.guards ?? []) expect(typeof exported[g.handler]).toBe('function');
-    for (const h of historyManifest.hotkeys ?? []) expect(typeof exported[h.handler]).toBe('function');
+    for (const h of historyManifest.hotkeys ?? []) expect(typeof exported[h.handler!]).toBe('function');
   });
 
   it('guard matchers equal the destructive methods the guard denies', () => {
