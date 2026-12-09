@@ -224,7 +224,8 @@ export type HotkeyScope = 'global' | 'dashboard' | 'plugin';
  * Модификаторы: Ctrl, Alt (Option), Shift, Meta (Cmd/Win) и платформенный Mod
  * (= Cmd на macOS, Ctrl на остальных). Совпадение по модификаторам точное.
  */
-export interface HotkeyContribution {
+export interface LegacyHotkeyContribution {
+  action?: never;
   id: string;
   keys: string;
   scope: HotkeyScope;
@@ -239,6 +240,68 @@ export interface HotkeyContribution {
   allowInInputs?: boolean;
   /** Optionally route a plugin-page hotkey only to its editor, or to both page and editor. */
   when?: 'editor' | 'page-or-editor';
+}
+
+/** A configurable keyboard binding to an operation owned by this plugin. */
+export interface ActionHotkey extends Omit<LegacyHotkeyContribution, 'handler' | 'keys' | 'action'> {
+  action: string;
+  handler?: never;
+  keys?: string;
+}
+
+/** Legacy handlers keep receiving the original keyboard event. */
+export type HotkeyContribution = LegacyHotkeyContribution;
+
+/** Immutable target and selection captured before dispatch. */
+export interface ActionContext {
+  readonly printerId: string | null;
+  readonly pageId: string | null;
+  readonly viewId: string | null;
+  readonly params: Readonly<MpuParams>;
+}
+
+/** Metadata shared by JSON declarations and runtime registrations. */
+export interface ActionDescriptor {
+  id: string;
+  titleKey: string;
+  descriptionKey?: string;
+  target: 'app' | 'printer' | 'view';
+}
+
+/** JSON manifests address callbacks through named entry-module exports. */
+export interface ManifestAction extends ActionDescriptor {
+  handler: string;
+  isEnabled?: string;
+}
+
+/** An operation checks availability synchronously before consuming keyboard input. */
+export interface ActionDefinition extends ActionDescriptor {
+  isEnabled?(context: ActionContext): boolean;
+  execute(context: ActionContext, signal: AbortSignal): void | Promise<void>;
+}
+
+/** Terminal outcome of an invocation; rejected starts have no side effects. */
+export type ActionResult = 'done' | 'unavailable' | 'busy' | 'cancelled' | 'failed';
+
+/** A capability tied to one mounted surface of the owning plugin. */
+export interface ActionView {
+  readonly id: string;
+  /** Reads availability for the selected item. */
+  state(id: string, params?: Readonly<MpuParams>): { enabled: boolean; busy: boolean };
+  /** Invokes the local operation with a snapshot of the supplied item parameters. */
+  invoke(id: string, params?: Readonly<MpuParams>): Promise<ActionResult>;
+}
+
+/** Operations and subscriptions are revoked together on plugin deactivation. */
+export interface PluginActionsApi {
+  /** Registers an operation and its optional keyboard defaults; returns an idempotent disposer. */
+  register(action: ActionDefinition, hotkeys?: readonly ActionHotkey[]): () => void;
+  /** Resolves an element inside this plugin's mounted surface. */
+  view(element: Element): ActionView;
+  /** Publishes a change to plugin-owned availability conditions. */
+  invalidate(): void;
+  /** Subscribes presentations to availability changes and returns an unsubscribe function. */
+  onChange(callback: () => void): () => void;
 }
 
 /**
@@ -425,6 +488,10 @@ export interface PluginManifest {
   locales?: string[];
   defaultSettings?: Record<string, unknown>;
 
+  /** Own operations declared without mounting a UI surface. */
+  actions?: ManifestAction[];
+  /** Optional synchronous entry export called once per enabled generation. */
+  setupActions?: string;
   hotkeys?: HotkeyContribution[];
 
   guards?: GuardContribution[];
