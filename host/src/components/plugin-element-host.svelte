@@ -1,6 +1,8 @@
 <script lang="ts">
   import type { MpuParams, PluginApi } from '../../../plugin-sdk/src/types';
 
+  import { mountActionSurface } from '../core/action-registry.svelte';
+
   /** Custom Element поверхности: хост инжектит api и params свойствами. */
   type MpuElement = HTMLElement & { api: PluginApi; params: MpuParams };
 
@@ -9,11 +11,14 @@
     api,
     params = {},
     fill = true,
+    actionPrinterId,
   }: {
     tag: string;
     api: PluginApi;
     params?: MpuParams;
     fill?: boolean;
+    /** Explicit host-owned target for per-printer surfaces. */
+    actionPrinterId?: string;
   } = $props();
 
   let hostEl: HTMLDivElement | null = null;
@@ -25,7 +30,10 @@
     }
   }
 
+  let release: (() => void) | undefined;
+
   function cleanup(): void {
+    release?.();
     current?.remove();
     current = null;
   }
@@ -45,6 +53,7 @@
       current.api = api;
       current.params = params;
       syncDataset(current, params);
+      release = mountActionSurface(api, current, () => actionPrinterId);
       hostEl.appendChild(current);
     } catch (error) {
       console.error(`[plugin-element-host] <${tag}> failed to mount`, error);

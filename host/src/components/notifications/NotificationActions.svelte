@@ -11,9 +11,12 @@
   let {
     pluginId,
     actions = [],
+    printerId,
   }: {
     pluginId: string;
     actions?: NotificationAction[];
+    /** Host-owned target persisted with the notification. */
+    printerId?: string;
   } = $props();
 
   const ctx = getAppContext();
@@ -52,6 +55,7 @@
         <span class="notification-action">
           <PluginSurface
             {pluginId}
+            actionPrinterId={printerId}
             tag={action.element}
             params={action.params ?? {}}
             fill={false}

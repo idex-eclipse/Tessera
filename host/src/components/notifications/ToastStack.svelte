@@ -105,6 +105,7 @@
         {/if}
         <NotificationActions
           pluginId={n.pluginId}
+          printerId={n.printerId}
           actions={n.actions}
         />
       </div>

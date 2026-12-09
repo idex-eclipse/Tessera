@@ -15,12 +15,15 @@
     params = {},
     fill = true,
     allowUnloaded = false,
+    actionPrinterId,
   }: {
     pluginId: string;
     tag: string;
     params?: Record<string, string>;
     fill?: boolean;
     allowUnloaded?: boolean;
+    /** Retained surfaces such as notifications belong to their originating printer. */
+    actionPrinterId?: string;
   } = $props();
 
   const ctx = getAppContext();
@@ -29,5 +32,5 @@
 </script>
 
 {#if api}
-  <PluginElementHost {tag} {api} {params} {fill} />
+  <PluginElementHost {tag} {api} {params} {fill} {actionPrinterId} />
 {/if}

@@ -543,6 +543,7 @@
                       <PluginElementHost
                         tag={panel.contribution.element}
                         {api}
+                        actionPrinterId={printer.id}
                         params={paramsFor(printer.id)}
                         fill={!autoHeight}
                       />

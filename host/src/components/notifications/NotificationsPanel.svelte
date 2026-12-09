@@ -260,7 +260,7 @@
             </div>
             <div class="notif-text">
               <span>{n.text}</span>
-              <NotificationActions pluginId={n.pluginId} actions={n.actions} />
+              <NotificationActions pluginId={n.pluginId} actions={n.actions} printerId={n.printerId} />
             </div>
           </div>
         {/each}

@@ -46,6 +46,67 @@ async function fixture() {
 afterEach(() => { document.body.replaceChildren(); });
 
 describe('plugin-owned actions', () => {
+  it('copies item parameters, pins printer A across an await and releases busy after failure', async () => {
+    const f = await fixture();
+    let finish!: () => void;
+    const targets: string[] = [];
+    f.run.mockImplementation(async (_api, ctx) => {
+      await new Promise<void>(resolve => { finish = resolve; });
+      targets.push(ctx.printerId!, ctx.params.item!);
+      throw new Error('read failed');
+    });
+    const params = { item: 'old' };
+    const first = f.view.invoke('refresh', params);
+    f.switchPrinter();
+    params.item = 'new';
+    expect(f.view.state('refresh')).toEqual({ enabled: false, busy: true });
+    expect(await f.view.invoke('refresh')).toBe('busy');
+    finish();
+    expect(await first).toBe('failed');
+    expect(targets).toEqual(['A', 'old']);
+    expect(f.errors).toHaveBeenCalledTimes(1);
+    expect(f.view.state('refresh').enabled).toBe(true);
+  });
+
+  it('revokes a pending view action on unmount and isolates stale disposers', async () => {
+    const f = await fixture();
+    const def = { id: 'edit', target: 'view' as const, titleKey: 'sample.edit',
+      execute: (_ctx: ActionContext, signal: AbortSignal) => new Promise<void>(resolve =>
+        signal.addEventListener('abort', () => resolve(), { once: true })) };
+    const off = f.api.actions.register(def, [{ id: 'edit', scope: 'plugin', action: 'edit', keys: 'F2' }]);
+    expect(() => f.api.actions.register(def)).toThrow();
+    const run = f.view.invoke('edit');
+    f.unmount();
+    expect(await run).toBe('cancelled');
+    expect(await f.view.invoke('edit')).toBe('unavailable');
+    off();
+    f.api.actions.register(def);
+    off();
+    expect(f.actions.has(manifest.id, 'edit')).toBe(true);
+  });
+
+  it('keeps nested surfaces on their originating printer and rejects stale or foreign selections', async () => {
+    const f = await fixture();
+    const child = document.createElement('span');
+    f.button.append(child);
+    f.switchPrinter();
+    const release = mountActionSurface(f.api, child);
+    const nested = f.api.actions.view(child);
+    expect(await nested.invoke('refresh')).toBe('done');
+    expect(f.run.mock.calls[0]![1].printerId).toBe('A');
+    child.hidden = true;
+    expect(await nested.invoke('refresh')).toBe('unavailable');
+    child.hidden = false;
+    expect(await nested.invoke('refresh', { item: [] } as unknown as Record<string, string>)).toBe('unavailable');
+    expect(await nested.invoke('missing')).toBe('unavailable');
+    release();
+    const foreign = mountActionSurface({} as PluginApi, child, () => 'B');
+    expect(() => f.api.actions.view(child)).toThrow();
+    expect(await nested.invoke('refresh')).toBe('unavailable');
+    foreign();
+    expect(f.run).toHaveBeenCalledTimes(1);
+  });
+
   it('retains a disable requested while the new module downloads', async () => {
     const f = await fixture();
     let finish!: (value: PluginManifest) => void;
