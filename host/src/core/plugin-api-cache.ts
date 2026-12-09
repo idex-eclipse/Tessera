@@ -42,6 +42,9 @@ export function getPluginApi(
   const loaded = ctx.loader.getLoadedPlugin(pluginId);
   if (!loaded && !options.allowUnloaded) return null;
 
+  const active = ctx.actions?.apiFor(pluginId);
+  if (active) return active;
+
   let cache = caches.get(ctx);
   if (!cache) {
     cache = new Map();

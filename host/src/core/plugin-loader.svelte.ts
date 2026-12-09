@@ -10,6 +10,7 @@ import type { Component } from 'svelte';
 import { SvelteMap } from 'svelte/reactivity';
 
 import type { GuardAgent } from './guard-agent';
+import type { ActionRegistry } from './action-registry.svelte';
 import {
   RIGHT_PANEL_OWNER_PLUGIN_ID,
   SINGLETON_SPECS,
@@ -142,7 +143,7 @@ function prepareManifest(
   // Копия вкладов: нормализация и санитайз не мутируют исходный манифест.
   for (const kind of SURFACE_KINDS) {
     const list = manifest[kind];
-    if (list) setManifestField(prepared, kind, list.map((c) => ({ ...c })));
+    if (list) setManifestField(prepared, kind, Array.isArray(list) ? list.map((c) => ({ ...c })) : undefined);
   }
   for (const kind of SINGLETON_SURFACES) {
     const value = manifest[kind];
@@ -151,6 +152,17 @@ function prepareManifest(
 
   normalizeContribs(prepared, module);
   sanitizeSurfaceContributions(prepared);
+
+  // Settings and saved overrides address a binding by owner and ID, so retain one row per key.
+  const ids = new Set<string>();
+  if (prepared.hotkeys) prepared.hotkeys = prepared.hotkeys.filter(binding => {
+    if (ids.has(binding.id)) {
+      console.warn(`[plugin-loader] Duplicate hotkey: ${manifest.id}:${binding.id}`);
+      return false;
+    }
+    ids.add(binding.id);
+    return true;
+  });
 
   const { dependencies, invalid } = sanitizeDependencies(manifest.dependencies);
   prepared.dependencies = dependencies;
@@ -242,6 +254,7 @@ function sanitizeSurfaceContributions(manifest: PluginManifest): void {
 export function createPluginLoader(deps: PluginLoaderDeps) {
   const { settings, registry, i18n, guardAgent } = deps;
 
+  let actions: ActionRegistry | undefined;
   const fetchManifest = deps.fetchManifest ?? defaultFetchManifest;
   const importModule = deps.importModule ?? defaultImportModule;
 
@@ -285,13 +298,24 @@ export function createPluginLoader(deps: PluginLoaderDeps) {
    * Единая активация загруженного плагина (core и remote): состояние лоадера,
    * реестр вкладов, гарды. Обратная операция — deactivate.
    */
-  function activate(loaded: LoadedPlugin): void {
+  function activate(loaded: LoadedPlugin, commit?: () => void): void {
+    assertOwner(loaded);
+    (commit ?? actions?.prepare(loaded))?.();
     loadedPlugins.set(loaded.manifest.id, loaded);
     registry.registerPlugin(loaded.manifest);
     registerGuardsFor(loaded.manifest, loaded.module);
   }
 
+  // Identity must stay unique across install URLs and the host's reserved namespaces.
+  function assertOwner(loaded: LoadedPlugin): void {
+    const id = loaded.manifest.id;
+    const current = loadedPlugins.get(id);
+    if (loaded.source === 'remote' && (id === '@host' || id.startsWith('@core/') ||
+        current && current.manifestUrl !== loaded.manifestUrl)) throw new Error(`[plugin-loader] Reserved or duplicate plugin ID: ${id}`);
+  }
+
   function deactivate(pluginId: string): void {
+    actions?.drop(pluginId);
     registry.unregisterPlugin(pluginId);
     guardAgent.unregisterGuards(pluginId);
     loadedPlugins.delete(pluginId);
@@ -398,12 +422,16 @@ export function createPluginLoader(deps: PluginLoaderDeps) {
       return;
     }
 
+    if (settings.plugins.find(p => p.manifestUrl === manifestUrl)?.enabled === enabled) return;
+    const commit = enabled ? actions?.prepare(loaded) : undefined;
     settings.setPluginEnabled(manifestUrl, enabled);
 
     if (enabled) {
+      commit?.();
       registry.registerPlugin(loaded.manifest);
       registerGuardsFor(loaded.manifest, loaded.module);
     } else {
+      actions?.drop(loaded.manifest.id);
       guardAgent.unregisterGuards(loaded.manifest.id);
       registry.unregisterPlugin(loaded.manifest.id);
     }
@@ -416,29 +444,30 @@ export function createPluginLoader(deps: PluginLoaderDeps) {
    * Useful for hot-reload during development.
    */
   async function reloadRemotePlugin(manifestUrl: string): Promise<void> {
-    const record = settings.plugins.find(
-      (plugin) => plugin.manifestUrl === manifestUrl,
-    );
-
-    const wasEnabled = record?.enabled ?? true;
-    const printerIds = record?.printerIds ?? [];
-    const source = record?.source ?? 'url';
+    const previous = findByManifestUrl(manifestUrl);
 
     // Validate and import the new version BEFORE touching the old one: an update that
     // is incompatible (pluginApi, bad manifest, import error) must leave the working
     // version in place. fetchRemoteUnchecked is used on purpose so a failed update is
     // not recorded in loadFailures ("Not loaded") while the old version keeps running.
-    const next = findByManifestUrl(manifestUrl)
+    const next = previous
       ? await fetchRemoteUnchecked(manifestUrl)
       : await fetchRemote(manifestUrl);
 
+    // A concurrent uninstall or completed reload supersedes this download.
+    if (findByManifestUrl(manifestUrl) !== previous) return;
+    const record = settings.plugins.find(plugin => plugin.manifestUrl === manifestUrl);
+    const wasEnabled = record?.enabled ?? true;
+    assertOwner(next.loaded);
+    const commit = wasEnabled ? actions?.prepare(next.loaded) : undefined;
     uninstallRemotePlugin(manifestUrl);
     loadFailures.delete(manifestUrl);
-    activate(next.loaded);
-    settings.addPlugin(manifestUrl, printerIds, source, next.version);
+    if (wasEnabled) activate(next.loaded, commit);
+    else loadedPlugins.set(next.loaded.manifest.id, next.loaded);
+    settings.addPlugin(manifestUrl, record?.printerIds, record?.source, next.version);
 
     if (!wasEnabled) {
-      setPluginEnabled(manifestUrl, false);
+      settings.setPluginEnabled(manifestUrl, false);
     }
   }
 
@@ -478,10 +507,22 @@ export function createPluginLoader(deps: PluginLoaderDeps) {
     const loadPromises = records
       .filter((plugin) => plugin.enabled)
       .map(async (plugin) => {
+        // Settings reconciles all installed records when just one changes.
+        const active = () => {
+          const existing = findByManifestUrl(plugin.manifestUrl);
+          return existing && actions?.apiFor(existing.manifest.id);
+        };
+        if (active()) return;
         try {
           const { loaded } = await fetchRemote(plugin.manifestUrl);
+          if (active() || !settings.plugins.some(p => p.manifestUrl === plugin.manifestUrl && p.enabled)) return;
           activate(loaded);
         } catch (error) {
+          if (!settings.plugins.some(p => p.manifestUrl === plugin.manifestUrl && p.enabled)) {
+            loadFailures.delete(plugin.manifestUrl);
+            return;
+          }
+          loadFailures.set(plugin.manifestUrl, toLoadFailure(plugin.manifestUrl, error));
           console.error(
             `[plugin-loader] Failed to load plugin from ${plugin.manifestUrl}:`,
             error,
@@ -590,6 +631,8 @@ export function createPluginLoader(deps: PluginLoaderDeps) {
   // ------------------------------------------------------------------
 
   return {
+    /** Connects the shared action registry before the first module is activated. */
+    connectActions(runtime: ActionRegistry) { actions = runtime; },
     // Core
     registerCorePlugin,
 

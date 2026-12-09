@@ -336,3 +336,19 @@ export function displayCombo(combo: Combo, mac: boolean = detectMacPlatform()): 
 
   return [...parts, key].join('+');
 }
+
+/** Classifies defaults and recorded bindings for new actions without changing legacy parsing. */
+export function actionComboPolicy(spec: unknown): 'ok' | 'blocked' | 'warning' {
+  const combo = parseCombo(spec);
+  if (!combo) return 'blocked';
+  const { key, ctrl, meta, alt, shift } = combo;
+  const command = detectMacPlatform() ? meta : ctrl;
+  // Accept punctuation the physical-key mapper can actually produce on another layout.
+  const supported = [' ', '+', ...Object.values(CODE_TO_CHAR)].includes(key) ||
+    /^(?:[a-z0-9]|escape|enter|tab|backspace|delete|home|end|pageup|pagedown|arrow(?:left|right|up|down)|f(?:[1-9]|1[0-2]))$/.test(key);
+  if (!supported) return 'blocked';
+  if (command && !alt && ['w', 't', 'n', 'l'].includes(key) || ctrl && key === 'tab' ||
+      alt && key === 'f4' || meta && key === 'q') return 'blocked';
+  return command && ['r', 'p', 's'].includes(key) || ['f5', 'f12'].includes(key) ||
+    alt && ['arrowleft', 'arrowright'].includes(key) || ctrl && shift && key === 'i' ? 'warning' : 'ok';
+}

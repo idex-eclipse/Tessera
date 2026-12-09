@@ -816,6 +816,7 @@ export interface PluginNotificationsApi {
  * Runtime API handed to a plugin.
  */
 export interface PluginApi {
+  readonly actions: PluginActionsApi;
   readonly pluginId: string;
   readonly manifest: PluginManifest;
   readonly printer: PrinterInfo;

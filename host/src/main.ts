@@ -2,6 +2,7 @@ import 'drag-drop-touch';
 
 import { mount } from 'svelte';
 
+import { createAppContext } from './create-app-context';
 import App from './App.svelte';
 
 import { createHostI18n } from './core/host-i18n.svelte.ts';
@@ -118,6 +119,7 @@ async function boot(): Promise<void> {
   });
   const router = createRouter({ settings, printerManager });
 
+  const ctx = createAppContext({ settings, printerManager, registry, ui, i18n, loader, router });
   registerCoreLocales(i18n);
 
   //loader.registerCorePlugin(dummyManifest, dummyModule);
@@ -190,15 +192,7 @@ async function boot(): Promise<void> {
 
     mount(App, {
       target,
-      props: {
-        settings,
-        printerManager,
-        registry,
-        ui,
-        i18n,
-        loader,
-        router,
-      },
+      props: { ctx },
     });
     dismissBoot();
   }

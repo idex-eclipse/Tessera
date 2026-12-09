@@ -889,7 +889,7 @@ describe('plugin-loader / sanitize', () => {
       fetchManifest: vi.fn(async () => manifest),
     });
 
-    await loader.installRemotePlugin('http://plugin.example.com/manifest.json');
+    loader.registerCorePlugin(manifest, {});
 
     expect(registry.getRightPanel()).toBeDefined();
   });
@@ -1070,7 +1070,7 @@ describe('plugin-loader / hasSurfaces', () => {
       fetchManifest: vi.fn(async () => manifest),
     });
 
-    await loader.installRemotePlugin('http://plugin.example.com/manifest.json');
+    loader.registerCorePlugin(manifest, {});
 
     const loaded = loader.getLoadedPlugin('@core/system');
     expect(loaded).toBeDefined();

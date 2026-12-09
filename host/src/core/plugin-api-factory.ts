@@ -1,4 +1,5 @@
 import type {
+  PluginActionsApi,
   ExtensionPointState,
   FleetIndexEntry,
   MoonrakerProxyHandle,
@@ -159,6 +160,7 @@ export function createPluginApi(
   ctx: AppContext,
   pluginId: string,
   manifest: PluginManifest,
+  actions?: PluginActionsApi,
 ): PluginApi {
   const { printerManager, settings, i18n, ui } = ctx;
 
@@ -180,6 +182,11 @@ export function createPluginApi(
   const settingsForCache = new Map<string, PluginSettingsApi>();
 
   const api: PluginApi = {
+    // Placeholder surfaces may exist before a plugin is enabled.
+    get actions() {
+      if (!actions) throw new Error('[actions] Plugin is not active');
+      return actions;
+    },
     get pluginId() {
       return pluginId;
     },

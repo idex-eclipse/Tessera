@@ -123,6 +123,7 @@ const en: I18nMessages = {
     pages: 'Pages',
     dashboard: 'Dashboard',
     hotkeys: {
+      failed: 'Action {id} failed.',
       title: 'Hotkeys',
       hint: 'Click “Change” and press the new key combination (Esc cancels). If two hotkeys end up on the same combination, both are disabled.',
       hostGroup: 'Navigation (host)',

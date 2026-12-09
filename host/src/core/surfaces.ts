@@ -1,4 +1,4 @@
-import { HOTKEY_SCOPES, parseCombo } from './hotkeys';
+import { actionComboPolicy, HOTKEY_SCOPES, parseCombo } from './hotkeys';
 import type {
   BannerContribution,
   ChipContribution,
@@ -114,13 +114,19 @@ function hasStrings(value: unknown, keys: readonly string[]): boolean {
 
 const ID_AND_ELEMENT = ['id', 'element'] as const;
 
-function isValidHotkey(value: unknown): boolean {
-  if (!hasStrings(value, ['id', 'keys', 'handler'])) return false;
+/** Validates both JSON bindings and bindings supplied by runtime registrations. */
+export function isValidHotkey(value: unknown): boolean {
+  if (!hasStrings(value, ['id'])) return false;
+  const entry = value as Record<string, unknown>;
+  if ('action' in entry) {
+    const localId = /^[a-z][a-z0-9-]*$/;
+    if (!isNonEmptyString(entry.action) || !localId.test(entry.action) || !localId.test(String(entry.id)) ||
+        entry.handler !== undefined || entry.keys !== undefined && actionComboPolicy(entry.keys) === 'blocked') return false;
+  } else if (!hasStrings(value, ['keys', 'handler']) || !parseCombo(entry.keys)) return false;
   const h = value as { scope?: unknown; keys: string; allowInInputs?: unknown; when?: unknown };
   return (
     typeof h.scope === 'string' &&
     (HOTKEY_SCOPES as readonly string[]).includes(h.scope) &&
-    parseCombo(h.keys) !== null &&
     (h.allowInInputs === undefined || typeof h.allowInInputs === 'boolean') &&
     (h.when === undefined || ((h.when === 'editor' || h.when === 'page-or-editor') && h.scope === 'plugin'))
   );

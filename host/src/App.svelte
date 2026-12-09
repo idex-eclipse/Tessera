@@ -1,26 +1,12 @@
 <script lang="ts">
-  import type { HostI18n } from './core/host-i18n.svelte.ts';
-  import type { PluginLoader } from './core/plugin-loader.svelte.ts';
-  import type { PluginRegistry } from './core/plugin-registry.svelte.ts';
-  import type { PrinterManager } from './core/printer-manager.svelte.ts';
-  import type { Router } from './core/router.svelte.ts';
-  import type { SettingsStore } from './core/settings-store.svelte.ts';
-  import type { UiStore } from './core/ui-store.svelte.ts';
   import AuthOverlay from './components/auth-overlay/AuthOverlay.svelte';
 
   import { onMount } from 'svelte';
 
   import type { AppContext } from './app-context.ts';
   import { provideAppContext } from './app-context.ts';
-  import { createFleetIndex } from './core/fleet-index.svelte.ts';
-  import { createLayoutEditor } from './core/layout-editor.svelte.ts';
-  import { createHotkeyManager } from './core/hotkey-manager.svelte.ts';
-  import { createExtensionHost } from './core/extension-host.svelte.ts';
-  import { createHostHotkeys } from './core/host-hotkeys.ts';
   import { guardAgent } from './core/guard-agent.ts';
-  import { createNotificationCenter } from './core/notification-center.svelte.ts';
   import { guardNotification } from './core/guard-notification.ts';
-  import { getPluginApi } from './core/plugin-api-cache.ts';
   import { createExtensionsInstaller } from './core/extensions-installer.svelte.ts';
   import { hostMoonrakerToken } from './core/host-printer.ts';
   import { createUiUpdater } from './core/ui-updater.svelte.ts';
@@ -48,75 +34,24 @@
 
   let legacyOpen = $state(detectLegacy().length > 0);
 
-  let {
-    settings,
-    printerManager,
-    registry,
-    ui,
-    i18n,
-    loader,
-    router,
-  }: {
-    settings: SettingsStore;
-    printerManager: PrinterManager;
-    registry: PluginRegistry;
-    ui: UiStore;
-    i18n: HostI18n;
-    loader: PluginLoader;
-    router: Router;
-  } = $props();
-
-  const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value));
-
-  const editor = createLayoutEditor({
-    getRoute: () => router.route,
-    getPrinterId: () => printerManager.activePrinterId,
-    read: (printerId) => {
-      const s = settings.getPrinterSettings(printerId);
-      return clone({
-        dashboardLayout: s.dashboardLayout,
-        dashboardLayoutCustomized: Boolean(s.dashboardLayoutCustomized),
-        quickChips: s.quickChips,
-        quickChipsCustomized: Boolean(s.quickChipsCustomized),
-        quickChipsLayout: s.quickChipsLayout,
-      });
-    },
-    write: (printerId, snapshot) => settings.restoreEditState(printerId, clone(snapshot)),
-    leave: () => window.location.replace(window.location.hash.split('?')[0] || '#/'),
-  });
-
-  const notifications = createNotificationCenter(settings);
-
+  let { ctx }: { ctx: AppContext } = $props();
+  const { settings, printerManager, registry, ui, i18n, loader, router, hotkeys, extensions, notifications, editor, fleetIndex } = ctx;
   // Fail-closed события гардов (таймауты, отказ) — хостовые уведомления, без window-событий
   $effect(() => {
     guardAgent.setNotifySink((d) => notifications.push(guardNotification(d, i18n)));
     return () => guardAgent.setNotifySink(null);
   });
 
-  const hotkeys = createHotkeyManager({
-    registry,
-    getRoute: () => router.route,
-    getModule: (pluginId) => loader.getModule(pluginId),
-    getApi: (pluginId) => getPluginApi(ctx, pluginId),
-    appliesToActivePrinter: (pluginId) =>
-      loader.pluginAppliesToPrinter(pluginId, printerManager.activePrinterId ?? ''),
-    isFleetOpen: () => ui.fleetOpen,
-    getOverrides: () => settings.ui.hotkeyOverrides,
-    isExtensionMounted: (pluginId) => extensions.isMounted(pluginId),
-    hostHotkeys: createHostHotkeys({ router, printerManager, ui, registry, getRoute: () => router.route, editor, notifications }),
-  });
-
-  const fleetIndex = createFleetIndex();
-
-  const extensions = createExtensionHost({
-    registry, loader, settings, printerManager, i18n,
-    getApi: (pluginId) => getPluginApi(ctx, pluginId),
-  });
-
-  const ctx: AppContext = {
-    settings, printerManager, registry, ui, i18n, loader, router, hotkeys, fleetIndex, editor, extensions, notifications,
-  };
   provideAppContext(ctx);
+
+  // Plain Custom Elements need the same context-change notification as reactive Svelte views.
+  $effect(() => {
+    void printerManager.activePrinterId;
+    void printerManager.printers;
+    void router.route;
+    void ui.fleetOpen;
+    ctx.actions.invalidate();
+  });
 
   onMount(() => hotkeys.start());
   onMount(() => extensions.start());

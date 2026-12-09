@@ -1,5 +1,6 @@
 import { getContext, setContext } from 'svelte';
 
+import type { ActionRegistry } from './core/action-registry.svelte';
 import type { ExtensionHost } from './core/extension-host.svelte.ts';
 import type { HotkeyManager } from './core/hotkey-manager.svelte.ts';
 import type { LayoutEditor } from './core/layout-editor.svelte.ts';
@@ -18,6 +19,7 @@ import type { Router } from './core/router.svelte.ts';
  * All stores are created once in main.ts and provided here.
  */
 export interface AppContext {
+  actions: ActionRegistry;
   settings: SettingsStore;
   printerManager: PrinterManager;
   registry: PluginRegistry;
