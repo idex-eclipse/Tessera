@@ -35,6 +35,86 @@ async function consoleCommand(page: Page, command: string): Promise<void> {
   await input.press('Enter');
 }
 
+/** Exercises Console's real controls and keyboard routing without dispatching actions directly. */
+async function checkConsoleActions(page: Page): Promise<void> {
+  const root = page.locator('mpu-console-page');
+  const input = root.locator('.console-input');
+  const reverse = root.getByRole('button', { name: 'Reverse line order' });
+  const original = await reverse.getAttribute('aria-pressed');
+  await reverse.click();
+  assert.notEqual(await reverse.getAttribute('aria-pressed'), original);
+  await input.press('Alt+o');
+  assert.equal(await reverse.getAttribute('aria-pressed'), original);
+
+  // A shortcut and a button must address the very same filter menu and draft.
+  await input.press('Alt+f');
+  const draft = root.locator('.fp-input');
+  // The mock can acknowledge motion before the debounced log refresh reaches the screen.
+  const sent = root.locator('.line-sent').filter({ hasText: 'G1 X5 F1200' });
+  await sent.first().waitFor();
+  await draft.press('Alt+c');
+  assert.ok(await sent.first().isVisible());
+  await draft.fill('ACTION_TEST');
+  await draft.press('Enter');
+  const pattern = root.locator('.fp-row').filter({ hasText: 'ACTION_TEST' });
+  await pattern.waitFor();
+  await pattern.getByRole('button').click();
+  await pattern.waitFor({ state: 'detached' });
+  await root.locator('.fp-foot button').click();
+  await root.getByRole('switch').click();
+  await root.getByRole('switch').click();
+  await draft.press('Alt+f');
+  await draft.waitFor({ state: 'hidden' });
+
+  await root.locator('.command-item').filter({ has: page.locator('.cmd-name', { hasText: /^G28$/ }) }).click();
+  assert.equal(await input.inputValue(), 'G28 ');
+  await input.fill('G2');
+  const suggestion = root.locator('.ac-item').first();
+  await suggestion.click();
+  assert.notEqual(await input.inputValue(), 'G2');
+  await input.fill('');
+  const row = root.locator('.line-sent').last();
+  await row.click();
+  assert.ok((await input.inputValue()).trim());
+  await input.fill('');
+  await root.getByRole('button', { name: 'Tips' }).click();
+  await root.locator('.help-menu').waitFor();
+  await page.keyboard.press('Escape');
+
+  await input.press('Alt+c');
+  await root.locator('.line-sent').first().waitFor({ state: 'detached' });
+  await input.press('Alt+r');
+  await root.locator('.line-sent').first().waitFor();
+  await root.getByRole('button', { name: 'Clear', exact: true }).click();
+  await root.locator('.line-sent').first().waitFor({ state: 'detached' });
+  await page.keyboard.press('Alt+i');
+  assert.ok(await input.evaluate(el => el === document.activeElement));
+
+  // Recorder changes survive reload and use the historic binding IDs.
+  await page.evaluate(() => { location.hash = '#/settings/hotkeys'; });
+  const binding = page.locator('.row').filter({ has: page.locator('.row-id', { hasText: /^toggle-reverse$/ }) });
+  // Cancelling a conflicting assignment keeps the old shortcut active.
+  await binding.getByRole('button', { name: 'Change' }).click();
+  await page.keyboard.press('Alt+c');
+  const conflict = page.getByRole('alertdialog');
+  await conflict.getByText(/clear-log/).waitFor();
+  await conflict.getByRole('button', { name: 'Cancel' }).click();
+  assert.match(await binding.locator('kbd').innerText(), /alt\+o/i);
+  await binding.getByRole('button', { name: 'Change' }).click();
+  await page.keyboard.press('Alt+Shift+o');
+  await page.reload();
+  await binding.locator('kbd').filter({ hasText: /shift/i }).waitFor();
+  await page.evaluate(() => { location.hash = '#/p/mock-ready/console'; });
+  await input.press('Alt+o');
+  assert.equal(await reverse.getAttribute('aria-pressed'), original);
+  await input.press('Alt+Shift+o');
+  assert.notEqual(await reverse.getAttribute('aria-pressed'), original);
+  await reverse.click();
+  await page.evaluate(() => { location.hash = '#/settings/hotkeys'; });
+  await binding.getByRole('button', { name: 'Reset', exact: true }).click();
+  await page.evaluate(() => { location.hash = '#/p/mock-ready/console'; });
+}
+
 /** Exercise every chip that substitutes the Klippy-not-ready placeholder. */
 async function assertChipReadiness(page: Page, app: Awaited<ReturnType<typeof startMockDev>>): Promise<void> {
   await page.goto(`${app.url}/#/p/mock-ready?edit=1`);
@@ -121,6 +201,8 @@ async function main(): Promise<void> {
     await eventually(() => app.session.ready.objects.extruder?.target === 210, 'hotend target from Console');
     await consoleCommand(page, 'G1 X5 F1200');
     await eventually(() => (app.session.ready.objects.toolhead?.position as number[])[0] === 5, 'toolhead move');
+
+    await checkConsoleActions(page);
 
     await open(page, app.url, '#/p/mock-ready/jobs', 'demo-bracket.gcode');
     assert.ok((await page.locator('body').innerText()).includes('Mock PETG'));
@@ -395,7 +477,7 @@ async function main(): Promise<void> {
     // Reopen each built-in screen at three widths; RTL is checked on the dense screens.
     const routes = ['#/', '#/p/mock-ready/console', '#/p/mock-ready/jobs', '#/p/mock-ready/history',
       '#/p/mock-ready/gcode-preview', '#/p/mock-ready/calibrations', '#/p/mock-ready/config',
-      '#/p/mock-ready/machine', '#/settings/general'];
+      '#/p/mock-ready/machine', '#/settings/general', '#/settings/hotkeys'];
     for (const width of [390, 768, 1440]) {
       await page.setViewportSize({ width, height: 900 });
       for (const route of routes) {
@@ -405,7 +487,7 @@ async function main(): Promise<void> {
       }
     }
     await page.setViewportSize({ width: 768, height: 900 });
-    for (const route of ['#/', '#/p/mock-ready/jobs', '#/p/mock-ready/calibrations', '#/settings/general']) {
+    for (const route of ['#/', '#/p/mock-ready/jobs', '#/p/mock-ready/calibrations', '#/p/mock-ready/console', '#/settings/hotkeys', '#/settings/general']) {
       await page.goto(`${app.url}/${route}`);
       await page.locator('html').evaluate((element) => element.setAttribute('dir', 'rtl'));
       await page.waitForTimeout(150);

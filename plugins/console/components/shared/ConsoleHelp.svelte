@@ -3,10 +3,13 @@
 
   import HeaderHelp from '../../../shared/header-help/HeaderHelp.svelte';
 
-  const i18n = usePluginApi().i18n;
+  import { consoleHelpButton } from '../../actions';
+  const api = usePluginApi();
+  const i18n = api.i18n;
+  const bindTrigger = consoleHelpButton(api, 'toggle-help');
 </script>
 
-<HeaderHelp title={i18n.t('console.help.Title')}>
+<HeaderHelp {bindTrigger} title={i18n.t('console.help.Title')}>
   <h4>{i18n.t('console.help.AutocompleteTitle')}</h4>
   <p>{i18n.t('console.help.AutocompleteText')}</p>
 

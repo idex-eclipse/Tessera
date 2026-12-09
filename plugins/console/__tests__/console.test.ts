@@ -20,18 +20,14 @@ import {
   refreshNow,
   type ConsoleLine,
 } from '../data/console-session.svelte';
-import * as hotkeys from '../hotkeys';
+import { openConsole, setupConsoleActions } from '../actions';
 import { en } from '../i18n/locales/en';
 import { ru } from '../i18n/locales/ru';
 import { consoleManifest } from '../manifest';
-import { consoleUi } from '../state/page-ui-state.svelte';
 import { breaksPrint, isPrintActive, scriptCommands } from '../lib/print-safety';
 
 afterEach(() => {
   vi.unstubAllGlobals();
-  consoleUi.focusInputSeq = 0;
-  consoleUi.toggleFiltersSeq = 0;
-  consoleUi.filtersOpen = false;
 });
 
 describe('print-safety', () => {
@@ -325,75 +321,23 @@ describe('session lifecycle', () => {
 // Hotkeys
 // ------------------------------------------------------------------
 
-describe('hotkey handlers', () => {
-  it('C opens the console page of the active printer', () => {
+describe('manifest', () => {
+  it('opens the captured printer and preserves each configurable binding ID', () => {
     const location = { hash: '' };
     vi.stubGlobal('location', location);
-    hotkeys.hotkeyOpenConsole({ printer: { id: 'printer-1' } } as unknown as PluginApi);
-    expect(location.hash).toBe('#/p/printer-1/console');
-  });
-
-  it('Alt+I and Alt+F raise their request counters', () => {
-    hotkeys.hotkeyFocusInput();
-    hotkeys.hotkeyToggleFilters();
-    hotkeys.hotkeyToggleFilters();
-    expect(consoleUi.focusInputSeq).toBe(1);
-    expect(consoleUi.toggleFiltersSeq).toBe(2);
-  });
-
-  it('stay quiet while the filter menu is open (Alt+F itself still works)', () => {
-    const sets: unknown[] = [];
-    const api = {
-      printer: { id: 'p6' },
-      settingsFor: () => ({ get: () => undefined, set: (_k: string, v: unknown) => sets.push(v) }),
-    } as unknown as PluginApi;
-
-    consoleUi.filtersOpen = true;
-    hotkeys.hotkeyFocusInput();
-    hotkeys.hotkeyClear(api);
-    hotkeys.hotkeyToggleAutoscroll(api);
-    hotkeys.hotkeyToggleReverse(api);
-    expect(consoleUi.focusInputSeq).toBe(0);
-    expect(sets).toEqual([]);
-
-    hotkeys.hotkeyToggleFilters();
-    expect(consoleUi.toggleFiltersSeq).toBe(1);
-  });
-
-  it('Alt+S / Alt+O flip the stored prefs of the active printer', () => {
-    const sets: Array<Record<string, unknown>> = [];
-    const api = {
-      printer: { id: 'p7' },
-      settingsFor: () => ({ get: () => undefined, set: (_k: string, v: Record<string, unknown>) => sets.push(v) }),
-    } as unknown as PluginApi;
-
-    hotkeys.hotkeyToggleAutoscroll(api);
-    expect(sets.at(-1)).toMatchObject({ autoscroll: false });
-    hotkeys.hotkeyToggleReverse(api);
-    expect(sets.at(-1)).toMatchObject({ reverse: true });
-  });
-
-  it('ignore a missing active printer', () => {
-    const api = { printer: { id: '' } } as unknown as PluginApi;
-    expect(() => {
-      hotkeys.hotkeyClear(api);
-      hotkeys.hotkeyRefresh(api);
-      hotkeys.hotkeyToggleAutoscroll(api);
-      hotkeys.hotkeyToggleReverse(api);
-    }).not.toThrow();
-  });
-});
-
-describe('manifest', () => {
-  it('declares exported handlers, an existing page and titled hotkeys', () => {
-    const exported = hotkeys as Record<string, unknown>;
-    for (const h of consoleManifest.hotkeys ?? []) {
-      expect(typeof exported[h.handler!]).toBe('function');
-      expect(h.titleKey?.startsWith('console.hotkeys.')).toBe(true);
+    const ids = new Set(consoleManifest.actions?.map(action => action.id));
+    const api = { actions: { register: (action: { id: string }) => {
+      ids.add(action.id);
+      return () => ids.delete(action.id);
+    } } } as unknown as PluginApi;
+    const off = setupConsoleActions(api);
+    openConsole(api, { printerId: 'p1', pageId: null, viewId: null, params: {} });
+    expect(location.hash).toBe('#/p/p1/console');
+    for (const binding of consoleManifest.hotkeys ?? []) {
+      expect(binding.action).toBe(binding.id);
+      expect(ids.has(binding.id)).toBe(true);
     }
-    const open = consoleManifest.hotkeys?.find((h) => h.id === 'open-console');
-    expect(open).toMatchObject({ scope: 'global', keys: 'C' });
-    expect(consoleManifest.pages?.some((p) => p.id === 'console')).toBe(true);
+    off();
   });
 
   it('does not conflict with the host or the other built-in plugins', () => {

@@ -13,10 +13,13 @@
     message = '',
     hintId = null,
     compact = false,
+    bindTrigger,
   }: {
     message?: string;
     hintId?: KlipperErrorHintId | string | null;
     compact?: boolean;
+    /** Optional owner-specific activation for this help button. */
+    bindTrigger?: (node: HTMLButtonElement, toggle: () => void) => () => void;
   } = $props();
 
   const api = usePluginApi();
@@ -29,7 +32,7 @@
 
 {#if hint}
   <span class="klipper-error-help" class:compact>
-    <HeaderHelp title={ui.open} {compact}>
+    <HeaderHelp title={ui.open} {compact} {bindTrigger}>
       <div class="hint" dir="auto">
         <div class="hint-title">{hint.title}</div>
         <code class="hint-signature" dir="ltr">{hint.signature}</code>

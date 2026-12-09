@@ -24,7 +24,12 @@
   {/if}
   <ConsoleControls />
   <ConsoleFilterMenu />
-  <a class="ctl" href={fullscreenHref} title={i18n.t('console.fullscreen')} aria-label={i18n.t('console.fullscreen')}>
+  <a class="ctl" href={fullscreenHref} onclick={(event) => {
+    // Preserve native open-in-new-tab gestures and the copyable destination.
+    if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    void api.actions.view(event.currentTarget).invoke('open-console');
+  }} title={i18n.t('console.fullscreen')} aria-label={i18n.t('console.fullscreen')}>
     <Icon name="expand" size={16} />
   </a>
   <ConsoleHelp />

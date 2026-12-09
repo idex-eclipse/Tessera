@@ -2,9 +2,11 @@
   import Icon from '../icons/Icon.svelte';
   import { isRtl } from '../popover-align';
 
-  let { title, compact = false, children }: {
+  let { title, compact = false, bindTrigger, children }: {
     title: string;
     compact?: boolean;
+    /** Lets the owner route activation through its own command. */
+    bindTrigger?: (node: HTMLButtonElement, toggle: () => void) => () => void;
     children: import('svelte').Snippet;
   } = $props();
 
@@ -52,6 +54,10 @@
     };
   });
 
+  $effect(() => {
+    if (btnEl && bindTrigger) return bindTrigger(btnEl, toggle);
+  });
+
   function onKey(e: KeyboardEvent): void {
     if (e.key === 'Escape') open = false;
   }
@@ -68,7 +74,7 @@
   class:active={open}
   class:compact
   bind:this={btnEl}
-  onclick={toggle}
+  onclick={bindTrigger ? undefined : toggle}
   title={title}
   aria-label={title}
   aria-haspopup="dialog"

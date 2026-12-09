@@ -1,19 +1,21 @@
 <script lang="ts">
+  import { consoleControls } from '../../actions';
   import { usePluginApi } from '../../../../plugin-sdk/src/svelte/index';
 
-  import { getPrefs, setPrefs } from '../../data/console-session.svelte';
+  import { getPrefs } from '../../data/console-session.svelte';
 
   const api = usePluginApi();
   const i18n = api.i18n;
 
   let printerId = $derived(api.printer.id);
   let prefs = $derived(getPrefs(printerId));
+  const controls = consoleControls(api);
 </script>
 
 <button
   class="ctl"
   class:active={prefs.autoscroll}
-  onclick={() => setPrefs(api, printerId, { autoscroll: !prefs.autoscroll })}
+  use:controls.button={{ id: 'toggle-autoscroll' }}
   title={i18n.t('console.autoscroll')}
   aria-label={i18n.t('console.autoscroll')}
   aria-pressed={prefs.autoscroll}
@@ -27,7 +29,7 @@
 <button
   class="ctl"
   class:active={prefs.reverse}
-  onclick={() => setPrefs(api, printerId, { reverse: !prefs.reverse })}
+  use:controls.button={{ id: 'toggle-reverse' }}
   title={i18n.t('console.reverse')}
   aria-label={i18n.t('console.reverse')}
   aria-pressed={prefs.reverse}

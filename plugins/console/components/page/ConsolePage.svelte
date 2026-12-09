@@ -1,9 +1,9 @@
 <script lang="ts">
+  import { consoleControls } from '../../actions';
   import { ExtensionPoint, usePluginApi } from '../../../../plugin-sdk/src/svelte/index';
 
   import KlippyNotReadyChip from '../../../shared/klippy-state/KlippyNotReadyChip.svelte';
 
-  import { clearLines } from '../../data/console-session.svelte';
   import { useConsoleView } from '../../data/use-console-view.svelte';
 
   import ConsoleControls from '../shared/ConsoleControls.svelte';
@@ -25,6 +25,7 @@
     void extVersion;
     return api.extensions.list('panels-bottom').length > 0;
   });
+  const controls = consoleControls(api);
 </script>
 
 <!-- page (replacement): the whole content below, including the bottom panels -->
@@ -47,7 +48,7 @@
                     <ConsoleControls />
                     <ConsoleFilterMenu />
 
-                    <button class="btn btn-secondary" onclick={() => clearLines(api, view.printerId)}>
+                    <button class="btn btn-secondary" use:controls.button={{ id: 'clear-log' }}>
                       {i18n.t('console.clear')}
                     </button>
 

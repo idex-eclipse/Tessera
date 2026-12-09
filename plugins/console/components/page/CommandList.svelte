@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { consoleControls } from '../../actions';
   import { usePluginApi } from '../../../../plugin-sdk/src/svelte/index';
 
   import { namedParams, paramTypeLabel } from '../../../shared/gcode-hints/catalog';
@@ -38,9 +39,12 @@
         return { name: info.name, help: info.description ?? '', params };
       }),
   );
+  const controls = consoleControls(api);
 </script>
 
-<div class="command-list">
+<div class="command-list" use:controls.bind={{ controls: {
+  'pick-command': { enabled: ctx => catalog.has((ctx.params.name ?? '').toUpperCase()), run: ctx => onCommandClick(ctx.params.name!) },
+} }}>
   <h3 class="command-list-title">{i18n.t('console.commandList')}</h3>
 
   {#if entries.length === 0}
@@ -50,7 +54,7 @@
       {#each entries as entry (entry.name)}
         <button
           class="command-item"
-          onclick={() => onCommandClick(entry.name)}
+          use:controls.button={{ id: 'pick-command', params: { name: entry.name } }}
           title={entry.help || entry.name}
         >
           <span class="cmd-head">

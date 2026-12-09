@@ -3,7 +3,10 @@ import type { PluginManifest } from '../../plugin-sdk/src/types';
 export const consoleManifest: PluginManifest = {
   id: '@core/console',
   name: 'Console',
-  version: '4.1.0',
+  version: '4.2.0',
+  pluginApi: '1.3',
+  setupActions: 'setupConsoleActions',
+  actions: [{ id: 'open-console', titleKey: 'console.hotkeys.open', target: 'printer', handler: 'openConsole' }],
   entry: '/plugins/console/index.js',
   pages: [
     {
@@ -27,14 +30,14 @@ export const consoleManifest: PluginManifest = {
   ],
   hotkeys: [
     // C - открыть страницу плагина с любой страницы
-    { id: 'open-console', scope: 'global', keys: 'C', handler: 'hotkeyOpenConsole', titleKey: 'console.hotkeys.open' },
+    { id: 'open-console', scope: 'global', keys: 'C', action: 'open-console', titleKey: 'console.hotkeys.open' },
     // Alt-комбинации работают и из поля ввода команды
-    { id: 'focus-input', scope: 'plugin', keys: 'Alt+I', handler: 'hotkeyFocusInput', titleKey: 'console.hotkeys.focusInput' },
-    { id: 'clear-log', scope: 'plugin', keys: 'Alt+C', handler: 'hotkeyClear', titleKey: 'console.hotkeys.clear' },
-    { id: 'refresh-log', scope: 'plugin', keys: 'Alt+R', handler: 'hotkeyRefresh', titleKey: 'console.hotkeys.refresh' },
-    { id: 'toggle-autoscroll', scope: 'plugin', keys: 'Alt+S', handler: 'hotkeyToggleAutoscroll', titleKey: 'console.hotkeys.autoscroll' },
-    { id: 'toggle-reverse', scope: 'plugin', keys: 'Alt+O', handler: 'hotkeyToggleReverse', titleKey: 'console.hotkeys.reverse' },
-    { id: 'toggle-filters', scope: 'plugin', keys: 'Alt+F', handler: 'hotkeyToggleFilters', titleKey: 'console.hotkeys.filters' },
+    { id: 'focus-input', scope: 'plugin', keys: 'Alt+I', action: 'focus-input', allowInInputs: true, titleKey: 'console.hotkeys.focusInput' },
+    { id: 'clear-log', scope: 'plugin', keys: 'Alt+C', action: 'clear-log', allowInInputs: true, titleKey: 'console.hotkeys.clear' },
+    { id: 'refresh-log', scope: 'plugin', keys: 'Alt+R', action: 'refresh-log', allowInInputs: true, titleKey: 'console.hotkeys.refresh' },
+    { id: 'toggle-autoscroll', scope: 'plugin', keys: 'Alt+S', action: 'toggle-autoscroll', allowInInputs: true, titleKey: 'console.hotkeys.autoscroll' },
+    { id: 'toggle-reverse', scope: 'plugin', keys: 'Alt+O', action: 'toggle-reverse', allowInInputs: true, titleKey: 'console.hotkeys.reverse' },
+    { id: 'toggle-filters', scope: 'plugin', keys: 'Alt+F', action: 'toggle-filters', allowInInputs: true, titleKey: 'console.hotkeys.filters' },
   ],
   // Extensions embed into the dashboard widget and the page. All points are version 1.
   // Note for extension authors: the console sends G-code, so replacing the widget body, the page or

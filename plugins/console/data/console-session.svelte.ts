@@ -112,13 +112,13 @@ export function clearLines(api: PluginApi, printerId: string): void {
  * Принудительно перечитать store (снимает паузу после «Очистить»).
  * Also resets the clear cutoff, so the full store history becomes visible again.
  */
-export function refreshNow(api: PluginApi, printerId: string): void {
+export function refreshNow(api: PluginApi, printerId: string): Promise<void> {
   pausedByPrinter[printerId] = false;
   if (clearedAtByPrinter.has(printerId)) {
     clearedAtByPrinter.delete(printerId);
     api.settingsFor(printerId).set('consoleClearedAt', null);
   }
-  void refreshFromStore(api, printerId);
+  return refreshFromStore(api, printerId, true);
 }
 
 export async function sendCommand(
@@ -206,13 +206,13 @@ function scheduleRefresh(api: PluginApi, printerId: string): void {
   );
 }
 
-async function refreshFromStore(api: PluginApi, printerId: string): Promise<void> {
+async function refreshFromStore(api: PluginApi, printerId: string, manual = false): Promise<void> {
   const seq = (loadSeq.get(printerId) ?? 0) + 1;
   loadSeq.set(printerId, seq);
   try {
     const res = await api
       .moonrakerFor(printerId)
-      .request<any>('server.gcode_store', { count: STORE_COUNT });
+      .request<GcodeStoreEntry[] | { gcode_store?: GcodeStoreEntry[] }>('server.gcode_store', { count: STORE_COUNT });
     // за время запроса пришёл более свежий (или «Очистить») — этот ответ устарел
     if (loadSeq.get(printerId) !== seq) return;
     const entries: GcodeStoreEntry[] = Array.isArray(res) ? res : (res?.gcode_store ?? []);
@@ -226,8 +226,9 @@ async function refreshFromStore(api: PluginApi, printerId: string): Promise<void
     const cutoff = clearedAtByPrinter.get(printerId);
     const visible = cutoff == null ? entries : entries.filter((e) => (e?.time ?? 0) > cutoff);
     storeLinesByPrinter[printerId] = mapEntries(visible);
-  } catch {
-    // offline / klippy not ready — retry via onReady / poll
+  } catch (error) {
+    // Background reads retry on reconnect. An explicit refresh reports its failure to the caller.
+    if (manual) throw error;
   }
 }
 

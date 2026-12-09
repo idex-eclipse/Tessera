@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { consoleControls } from '../../actions';
   import { untrack } from 'svelte';
 
   import { usePluginApi } from '../../../../plugin-sdk/src/svelte/index';
@@ -9,10 +10,10 @@
   import type { Catalog } from '../../../shared/gcode-hints/types';
 
   import { isPrinting } from '../../data/console-session.svelte';
-  import { consoleUi } from '../../state/page-ui-state.svelte';
   import { breaksPrint } from '../../lib/print-safety';
 
-  const i18n = usePluginApi().i18n;
+  const api = usePluginApi();
+  const i18n = api.i18n;
 
   let {
     disabled,
@@ -73,15 +74,6 @@
     }
   });
 
-  // Alt+I: фокус в поле ввода (счётчик из hotkeys; последнее виденное значение — вне реактивности)
-  let seenFocusSeq = untrack(() => consoleUi.focusInputSeq);
-  $effect(() => {
-    const seq = consoleUi.focusInputSeq;
-    if (seq === seenFocusSeq) return;
-    seenFocusSeq = seq;
-    inputEl?.focus();
-  });
-
   function accept(s: HintSuggestion): void {
     // токен под кареткой (команда, NAME= или значение) заменяется целиком
     input = input.slice(0, hint.replaceStart) + s.insert;
@@ -106,6 +98,7 @@
   }
 
   function onKeydown(e: KeyboardEvent): void {
+    if (e.isComposing || e.repeat) return;
     if (suggestions.length > 0) {
       if (e.key === 'ArrowDown') {
         e.preventDefault();
@@ -125,7 +118,7 @@
       if (e.key === 'Tab' || (e.key === 'Enter' && takesEnter)) {
         e.preventDefault();
         const s = suggestions[highlight] ?? suggestions[0];
-        if (s) accept(s);
+        if (s && inputEl) void api.actions.view(inputEl).invoke('accept-hint', { insert: s.insert });
         return;
       }
       if (e.key === 'Escape') {
@@ -160,9 +153,16 @@
       }
     }
   }
+  const controls = consoleControls(api);
 </script>
 
-<div class="console-input-wrap">
+<div class="console-input-wrap" use:controls.bind={{ controls: {
+  'focus-input': { enabled: () => !disabled, run: () => inputEl?.focus() },
+  'accept-hint': {
+    enabled: ctx => !disabled && suggestions.some(item => item.insert === ctx.params.insert),
+    run: ctx => { const item = suggestions.find(s => s.insert === ctx.params.insert); if (item) accept(item); },
+  },
+} }}>
   {#if suggestions.length > 0}
     <ul class="autocomplete" class:below={!above} role="listbox">
       {#each suggestions as s, i (s.kind + s.label)}
@@ -172,7 +172,7 @@
             class="ac-item"
             class:active={i === highlight}
             onmouseenter={() => (highlight = i)}
-            onclick={() => accept(s)}
+            use:controls.button={{ id: 'accept-hint', params: { insert: s.insert } }}
           >
             <span class="ac-cmd">{s.label}</span>
             {#if s.kind === 'command' && s.command && letterSignature(s.command)}

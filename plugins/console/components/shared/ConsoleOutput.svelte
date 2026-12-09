@@ -1,6 +1,9 @@
 <script lang="ts">
+  import { consoleControls, consoleHelpButton } from '../../actions';
+  import { usePluginApi } from '../../../../plugin-sdk/src/svelte/index';
   import type { ConsoleLine } from '../../data/console-session.svelte';
   import KlipperErrorHelp from '../../../shared/klipper-errors/KlipperErrorHelp.svelte';
+  const api = usePluginApi();
 
   /**
    * Лог консоли — общий для страницы и виджета. Строки — G-code / ответы Klipper, поэтому
@@ -34,23 +37,29 @@
     el.scrollTop = reverse ? 0 : el.scrollHeight;
   });
 
-  function onKey(e: KeyboardEvent, text: string): void {
+  function onKey(e: KeyboardEvent, item: string): void {
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
-      onPick(text);
+      if (el && !e.repeat) void api.actions.view(el).invoke('pick-line', { item });
     }
   }
+  const controls = consoleControls(api);
 </script>
 
-<div class="console-output" class:compact dir="ltr" bind:this={el}>
+<div class="console-output" class:compact dir="ltr" bind:this={el} use:controls.bind={{ controls: {
+  'pick-line': {
+    enabled: ctx => lines.some(line => line.kind === 'sent' && line.id === ctx.params.item),
+    run: ctx => { const line = lines.find(line => line.id === ctx.params.item); if (line) onPick(line.text); },
+  },
+} }}>
   {#each lines as line (line.id)}
     {#if line.kind === 'sent'}
       <div
         class="line line-sent clickable"
         role="button"
         tabindex="0"
-        onclick={() => onPick(line.text)}
-        onkeydown={(e) => onKey(e, line.text)}
+        onclick={(e) => void api.actions.view(e.currentTarget).invoke('pick-line', { item: line.id })}
+        onkeydown={(e) => onKey(e, line.id)}
       >
         {#if showTime}<span class="line-time">{line.time}</span>{/if}
         <span class="line-prefix">&gt;</span>
@@ -62,7 +71,7 @@
         <span class="line-content">
           <span class="line-text">{line.text}</span>
           {#if line.klipperErrorHintId}
-            <KlipperErrorHelp hintId={line.klipperErrorHintId} compact />
+            <KlipperErrorHelp bindTrigger={consoleHelpButton(api, 'error-help', line.id)} hintId={line.klipperErrorHintId} compact />
           {/if}
         </span>
       </div>

@@ -1,6 +1,5 @@
 <script lang="ts">
-  import { onDestroy, untrack } from 'svelte';
-
+  import { consoleControls } from '../../actions';
   import { usePluginApi } from '../../../../plugin-sdk/src/svelte/index';
 
   import Icon from '../../../shared/icons/Icon.svelte';
@@ -11,7 +10,6 @@
     setPrefs,
     TEMP_FILTER_PRESET,
   } from '../../data/console-session.svelte';
-  import { consoleUi } from '../../state/page-ui-state.svelte';
 
   const api = usePluginApi();
   const i18n = api.i18n;
@@ -31,22 +29,8 @@
     open = false;
   }
 
-  // Alt+F: счётчик из hotkeys; последнее виденное значение — вне реактивности
-  let seenToggleSeq = untrack(() => consoleUi.toggleFiltersSeq);
-  $effect(() => {
-    const seq = consoleUi.toggleFiltersSeq;
-    if (seq === seenToggleSeq) return;
-    seenToggleSeq = seq;
-    open = !untrack(() => open);
-  });
-
-  // открытое меню гасит остальные клавиши страницы (иначе Alt+C стёр бы лог из поля шаблона)
-  $effect(() => {
-    consoleUi.filtersOpen = open;
-  });
-  onDestroy(() => {
-    consoleUi.filtersOpen = false;
-  });
+  // External buttons must observe both text changes and the popup lifetime.
+  $effect(() => { void draft; void open; void prefs; api.actions.invalidate(); });
 
   // позиция после рендера панели: под кнопкой, при нехватке места — над ней;
   // в RTL панель выравнивается по правому краю кнопки
@@ -82,6 +66,7 @@
   function removePattern(source: string): void {
     patchFilters(prefs.filters.filter((f) => f !== source));
   }
+  const controls = consoleControls(api);
 </script>
 
 <button
@@ -91,10 +76,14 @@
   aria-label={i18n.t('console.filters.title')}
   aria-expanded={open}
   bind:this={btnEl}
-  onclick={(e) => {
-    e.stopPropagation();
-    open = !open;
-  }}
+  use:controls.bind={{ filtersOpen: () => open, controls: {
+    'toggle-filters': { run: () => { open = !open; } },
+    'toggle-filtering': { enabled: () => open, run: () => setPrefs(api, printerId, { filtersEnabled: !prefs.filtersEnabled }) },
+    'add-filter': { enabled: () => open && Boolean(draft.trim()), run: addDraft },
+    'remove-filter': { enabled: ctx => open && prefs.filters.includes(ctx.params.pattern ?? ''), run: ctx => removePattern(ctx.params.pattern!) },
+    'preset-temperature': { enabled: () => open && !prefs.filters.includes(TEMP_FILTER_PRESET), run: () => addPattern(TEMP_FILTER_PRESET) },
+  } }}
+  use:controls.button={{ id: 'toggle-filters', stop: true }}
 >
   <Icon name="filter" size={14} />
 </button>
@@ -124,7 +113,7 @@
         role="switch"
         aria-checked={prefs.filtersEnabled}
         title={i18n.t('console.filters.enable')}
-        onclick={() => setPrefs(api, printerId, { filtersEnabled: !prefs.filtersEnabled })}
+        use:controls.button={{ id: 'toggle-filtering' }}
       >
         <span class="knob"></span>
       </button>
@@ -145,7 +134,7 @@
               class="fp-x"
               aria-label={i18n.t('console.filters.remove')}
               title={i18n.t('console.filters.remove')}
-              onclick={() => removePattern(entry.source)}
+              use:controls.button={{ id: 'remove-filter', params: { pattern: entry.source } }}
             >
               ×
             </button>
@@ -162,10 +151,10 @@
         placeholder={i18n.t('console.filters.addPlaceholder')}
         bind:value={draft}
         onkeydown={(e) => {
-          if (e.key === 'Enter') addDraft();
+          if (e.key === 'Enter' && !e.isComposing && !e.repeat) void api.actions.view(e.currentTarget).invoke('add-filter');
         }}
       />
-      <button class="fp-btn" disabled={!draft.trim()} onclick={addDraft}>
+      <button class="fp-btn" use:controls.button={{ id: 'add-filter' }}>
         {i18n.t('console.filters.add')}
       </button>
     </div>
@@ -173,8 +162,7 @@
     <div class="fp-foot">
       <button
         class="fp-btn fp-ghost"
-        disabled={prefs.filters.includes(TEMP_FILTER_PRESET)}
-        onclick={() => addPattern(TEMP_FILTER_PRESET)}
+        use:controls.button={{ id: 'preset-temperature' }}
       >
         {i18n.t('console.filters.presetTemp')}
       </button>

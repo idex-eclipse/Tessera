@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
  * Layout of the BUILT-IN plugins (`plugins/*`, docs: plugin-development.md → "Layout of built-in
  * plugins"). Extensions in `extensions/` are free-form and not covered.
  *
- *   <plugin>/ index.ts manifest.ts [types.ts guards.ts hotkeys.ts notifications.ts]
+ *   <plugin>/ index.ts manifest.ts [types.ts guards.ts hotkeys.ts actions.ts notifications.ts]
  *             lib/        pure logic: no Svelte, no runes modules, no upward imports
  *             data/       subscriptions to Moonraker / the plugin API (the "cores", use-*.svelte.ts)
  *             state/      $state holders without network: UI state and settings-backed prefs
@@ -26,7 +26,7 @@ const PLUGINS_DIR = fileURLToPath(new URL('../..', import.meta.url));
 const NOT_PLUGINS = new Set(['shared', 'dummy']);
 
 const PLUGIN_ROOT = {
-  files: new Set(['index.ts', 'manifest.ts', 'types.ts', 'guards.ts', 'hotkeys.ts', 'notifications.ts']),
+  files: new Set(['index.ts', 'manifest.ts', 'types.ts', 'guards.ts', 'hotkeys.ts', 'actions.ts', 'notifications.ts']),
   dirs: new Set(['__tests__', 'components', 'data', 'state', 'lib', 'i18n', 'icons']),
 };
 

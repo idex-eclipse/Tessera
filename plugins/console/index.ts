@@ -10,15 +10,7 @@ export const pageIcons: Record<string, string> = {
   terminal: terminalIcon,
 };
 
-export {
-  hotkeyOpenConsole,
-  hotkeyFocusInput,
-  hotkeyClear,
-  hotkeyRefresh,
-  hotkeyToggleAutoscroll,
-  hotkeyToggleReverse,
-  hotkeyToggleFilters,
-} from './hotkeys.ts';
+export { openConsole, setupConsoleActions } from './actions';
 
 defineMpuElement('mpu-console-page', ConsolePage);
 defineMpuElement('mpu-console-widget', ConsoleWidget);
