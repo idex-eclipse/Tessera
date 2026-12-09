@@ -1,6 +1,11 @@
 export const ru = {
   history: {
     title: 'История',
+    fleetDialogTitle: 'Статистика · {name}',
+    fleet: {
+      lastFailed: 'Последняя печать завершилась ошибкой или отменой',
+      lastSuccessful: 'Последняя печать завершилась успешно',
+    },
     tabsLabel: 'Разделы истории',
     unit: { h: 'ч', m: 'м', s: 'с', meter: 'м', km: 'км' },
     hotkeys: {

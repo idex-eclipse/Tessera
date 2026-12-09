@@ -1,6 +1,9 @@
 <script lang="ts">
   import type { PluginApi } from '../../../../../plugin-sdk/src/types.ts';
   import { type WebcamItem, useCameras} from '../../data/use-cameras.svelte.ts';
+  import { cameraFailuresFor, clearCameraFailures, setCameraFailures } from '../../data/camera-availability.svelte.ts';
+  import { startCameraProbes } from '../../data/camera-probe.ts';
+  import { setFleetContribution } from '../../../fleet-contributions.ts';
 
   import { useWidget, useI18n } from '../../../../../plugin-sdk/src/svelte/index';
 
@@ -35,6 +38,7 @@
   }
 
   const store = useCameras(api, printerId);
+  const fleetSource = Symbol('camera');
 
   let selected = $state<string | null>(null);
 
@@ -67,6 +71,34 @@
       snapshot_url: toAbsolute(c.snapshot_url),
     };
   });
+
+  // Fleet mounts hidden panels too. Probe all enabled cameras independently of
+  // the visible tab so filtering and Health still work when this panel is hidden.
+  $effect(() => {
+    const cameras = store.enabled.map((camera) => ({
+      ...camera,
+      stream_url: toAbsolute(camera.stream_url),
+      snapshot_url: toAbsolute(camera.snapshot_url),
+    }));
+    const stop = startCameraProbes(cameras, (failed) => setCameraFailures(printerId, failed));
+    return () => {
+      stop();
+      clearCameraFailures(printerId);
+    };
+  });
+
+  // Camera's Fleet-scoped tag shares the plugin record with persistent filament tags.
+  $effect(() => {
+    if (cameraFailuresFor(printerId).length > 0) {
+      setFleetContribution(api.fleet, printerId, fleetSource, {
+        tags: [{ id: 'camera-stream-unavailable', labelKey: 'fleet.camera.streamUnavailable', icon: 'warning', order: 30 }],
+        searchText: '',
+      });
+    } else {
+      setFleetContribution(api.fleet, printerId, fleetSource, null);
+    }
+  });
+  $effect(() => () => setFleetContribution(api.fleet, printerId, fleetSource, null));
 </script>
 
 <div class="fleet-camera">
@@ -100,12 +132,15 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-xs);
-    height: 100%;
+    /* Fill fixed cards, but let the Fleet host measure intrinsic height when fitting content. */
+    height: var(--fleet-panel-content-height, 100%);
     min-height: 0;
   }
 
   .fleet-camera-stream {
-    flex: 1;
+    /* Auto-height cards reserve a 16:9 frame before the stream has media dimensions. */
+    flex: var(--fleet-panel-stream-flex, 1);
+    width: 100%;
     min-height: 0;
     aspect-ratio: 16 / 9;
     border-radius: var(--radius-md);

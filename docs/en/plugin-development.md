@@ -39,7 +39,7 @@ What a plugin **can** do:
 - read printer state and call Moonraker methods (`api.moonrakerFor(printerId)`);
 - store its own settings (`api.settingsFor(printerId)`);
 - show pages, dashboard widgets, banners, overlays, quick-access chips, fleet-mode panels;
-- intercept other plugins' requests with guards (`allow`/`deny`/`freeze`);
+- check its own and other plugins' requests with guards (`allow`/`deny`/`freeze`);
 - register hotkeys;
 - translate its UI into the host's languages.
 
@@ -448,7 +448,7 @@ manifest; the host itself ignores them, and they are not in the SDK type.
 
 `pluginApi` is the version of the plugin contract the plugin needs: `PluginApi`, the
 manifest and the CE contract. The host keeps its own in `plugin-sdk/src/api-level.ts`
-(`PLUGIN_API`, now `1.1`; Settings → About shows it).
+(`PLUGIN_API`, now `1.2`; Settings → About shows it).
 
 - **MINOR** grows with every backward-compatible addition: a new `PluginApi` method, a
   manifest field or surface. **MAJOR** is reserved for incompatible changes.
@@ -476,6 +476,7 @@ manifest and the CE contract. The host keeps its own in `plugin-sdk/src/api-leve
 | `0.14` | optional plugin-owned Custom Element actions in `api.notifications.push` ([plugin-api.md](plugin-api.md#notifications)) |
 | `1.0` | removed `api.moonraker()`, `api.settings` and `useMoonraker`; `moonrakerFor` and `settingsFor` require explicit printer IDs |
 | `1.1` | optional `hotkeys[].when` for contextual editor bindings ([hotkeys.md](hotkeys.md#modal-editor-bindings)) |
+| `1.2` | optional `printerPanels[].defaultSize` for new or reset fleet layouts |
 
 ### Dependencies
 
@@ -511,7 +512,7 @@ counts as invalid:
 
 | Contribution | Required non-empty strings |
 |---|---|
-| `overlays[]`, `banners[]`, `printerPanels[]` | `id`, `element` |
+| `overlays[]`, `banners[]`, `printerPanels[]` | `id`, `element`; a fleet `defaultSize`, if set, needs positive integer `w` and `h` |
 | `collapsedBanners[]` | `id`, `banner` (id of a banner of the same plugin), `element` |
 | `chips[]` | `type`, `provider`, `titleKey`, `element`, `pickerElement` |
 | `hotkeys[]` | `id`, `keys`, `handler`; `scope` ∈ `global`/`dashboard`/`plugin`; `keys` must parse; `allowInInputs`, if set, is a boolean; `when`, if set, is `editor` or `page-or-editor` and requires `scope: plugin` |

@@ -1,6 +1,11 @@
 export const en = {
   history: {
     title: 'History',
+    fleetDialogTitle: 'Statistics · {name}',
+    fleet: {
+      lastFailed: 'Last print failed or was cancelled',
+      lastSuccessful: 'Last print completed successfully',
+    },
     tabsLabel: 'History views',
     unit: { h: 'h', m: 'm', s: 's', meter: 'm', km: 'km' },
     hotkeys: {

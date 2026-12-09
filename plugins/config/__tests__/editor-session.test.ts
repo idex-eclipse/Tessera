@@ -7,11 +7,11 @@ import {
   selectConfigSessionTab, sessionTabId,
 } from '../state/editor-session.svelte';
 
-const restart = vi.hoisted(() => ({ dispatch: vi.fn(), start: vi.fn(), failed: vi.fn() }));
+const restart = vi.hoisted(() => ({ dispatch: vi.fn(), start: vi.fn(), failed: vi.fn(), needed: vi.fn() }));
 vi.mock('../../shared/file-table/config-restart-command', () => ({ dispatchConfigRestart: restart.dispatch }));
 vi.mock('../../shared/file-table/config-restart-monitor', () => ({
   newRestartAttemptId: () => 'attempt-one',
-  configRestartMonitor: () => ({ start: restart.start, commandFailed: restart.failed }),
+  configRestartMonitor: () => ({ start: restart.start, commandFailed: restart.failed, markRestartNeeded: restart.needed }),
 }));
 
 const ref = (root: string, path: string): FileRef => ({ root, path, isDir: false });
@@ -66,7 +66,7 @@ function fixture() {
   };
 }
 
-beforeEach(() => { restart.dispatch.mockReset(); restart.start.mockReset(); restart.failed.mockReset(); });
+beforeEach(() => { restart.dispatch.mockReset(); restart.start.mockReset(); restart.failed.mockReset(); restart.needed.mockReset(); });
 afterEach(() => {
   for (const id of Object.keys(editorSessions)) delete editorSessions[id];
   vi.unstubAllGlobals();
@@ -139,6 +139,7 @@ describe('persistent Config editor session', () => {
     expect(session.tabs[0]?.content).toBe('new notes');
     expect(f.files.get('config/a.cfg')).toBe('new config');
     expect(restart.dispatch).not.toHaveBeenCalled();
+    expect(restart.needed).toHaveBeenCalledTimes(1);
   });
 
   it('saves all editable text and restarts Klipper once for mixed configs', async () => {
@@ -182,6 +183,7 @@ describe('persistent Config editor session', () => {
     expect(restart.dispatch).toHaveBeenCalledTimes(1);
     expect(restart.dispatch.mock.calls[0]?.[1]).toMatchObject({ path: 'moonraker.conf' });
     expect(restart.start).not.toHaveBeenCalled();
+    expect(restart.needed).not.toHaveBeenCalled();
   });
 
   it('restarts Moonraker after retrying a later failed ordinary upload', async () => {
@@ -211,6 +213,7 @@ describe('persistent Config editor session', () => {
     expect(session.tabs[0]?.saved).toBe('new config');
     expect(session.tabs[1]?.saved).toBe('old notes');
     expect(restart.dispatch).not.toHaveBeenCalled();
+    expect(restart.needed).toHaveBeenCalledTimes(1);
     f.fail('');
     expect(await saveAllConfigSession(f.api, 'p1')).toBe(true);
     expect(restart.dispatch).toHaveBeenCalledTimes(1);

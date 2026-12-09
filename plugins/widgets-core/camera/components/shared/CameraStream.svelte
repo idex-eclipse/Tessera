@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import { useWidget, useI18n } from '../../../../../plugin-sdk/src/svelte/index';
 
   import type { WebcamItem } from '../../data/use-cameras.svelte.ts';
@@ -9,6 +10,7 @@
     paused = false,
     variant = 'full',
     fps = $bindable(null),
+    onAvailabilityChange,
   }: {
     camera: WebcamItem;
     /** остановить загрузку (например, пока поверх открыто окно просмотра) */
@@ -17,6 +19,8 @@
     variant?: 'full' | 'thumb';
     /** измеренный FPS; null — не измеряется для этого типа камеры */
     fps?: number | null;
+    /** Reports browser-observed media status to the owning full-size widget. */
+    onAvailabilityChange?: (camera: WebcamItem, status: 'available' | 'unavailable' | 'unknown') => void;
   } = $props();
 
   const api = useWidget();
@@ -68,8 +72,23 @@
   let visible = $state(true);
   let docHidden = $state(typeof document !== 'undefined' && document.hidden);
   let failed = $state(false);
+  let mediaReady = $state(false);
   let src = $state('');
   let frameInFlight = false;
+  let lastReported: 'available' | 'unavailable' | 'unknown' | null = null;
+
+  /** Ignores repeated retry failures but reports recovery as a new state edge. */
+  function report(status: 'available' | 'unavailable' | 'unknown'): void {
+    if (lastReported === status) return;
+    lastReported = status;
+    onAvailabilityChange?.(camera, status);
+  }
+
+  /** A new media URL needs its own first-frame deadline. */
+  function setSource(url: string): void {
+    mediaReady = false;
+    src = url;
+  }
 
   let running = $derived(!paused && !docHidden);
 
@@ -98,6 +117,7 @@
 
     if (!running || mode === 'unsupported' || mode === 'placeholder') {
       src = '';
+      report('unknown');
       return;
     }
 
@@ -107,14 +127,14 @@
       const load = () => {
         if (frameInFlight) return;
         frameInFlight = true;
-        src = bust(resolveUrl(camera.snapshot_url));
+        setSource(bust(resolveUrl(camera.snapshot_url)));
       };
       load();
       const iv = setInterval(load, Math.round(1000 / rate));
       return () => clearInterval(iv);
     }
 
-    src = resolveUrl(camera.stream_url);
+    setSource(resolveUrl(camera.stream_url));
     return () => {
       if (retryTimer) clearTimeout(retryTimer);
       retryTimer = null;
@@ -125,13 +145,32 @@
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
 
   function onStreamError(): void {
+    if (!running) return;
     failed = true;
+    report('unavailable');
     if (retryTimer || !running) return;
     retryTimer = setTimeout(() => {
       retryTimer = null;
-      src = bust(resolveUrl(camera.stream_url));
+      setSource(bust(resolveUrl(camera.stream_url)));
     }, RETRY_MS);
   }
+
+  // A stalled request may never emit an error event; match Fleet's first-frame limit.
+  $effect(() => {
+    if (!running || !src || mediaReady || mode === 'iframe' || mode === 'unsupported' || mode === 'placeholder') return;
+    const timer = setTimeout(() => {
+      if (mode === 'poll') {
+        frameInFlight = false;
+        failed = true;
+        report('unavailable');
+      } else {
+        onStreamError();
+      }
+    }, 8000);
+    return () => clearTimeout(timer);
+  });
+
+  onDestroy(() => report('unknown'));
 
   // FPS публикуем только там, где он измерим, и только для основного вида
   $effect(() => {
@@ -195,7 +234,8 @@
         muted
         playsinline
         onerror={onStreamError}
-        onplaying={() => (failed = false)}
+        onloadeddata={() => { mediaReady = true; failed = false; report('available'); }}
+        onplaying={() => { mediaReady = true; failed = false; report('available'); }}
       ></video>
     {/if}
   {:else if src}
@@ -208,11 +248,13 @@
       onerror={() => {
         frameInFlight = false;
         if (mode === 'stream') onStreamError();
-        else failed = true;
+        else { failed = true; report('unavailable'); }
       }}
       onload={() => {
+        mediaReady = true;
         failed = false;
         frameInFlight = false;
+        report('available');
         if (mode === 'poll') meter.tick();
       }}
     />

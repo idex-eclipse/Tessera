@@ -24,8 +24,12 @@ function createJobQueueCore(api: PluginApi, printerId: string) {
   let jobs = $state<QueuedJob[]>([]);
   let state = $state<QueueState>('unknown');
   let available = $state<boolean>(true);
+  // Cached queue data is usable for Fleet only after a status read on this connection.
+  let fresh = $state(false);
 
   let generation = 0;
+  // A disconnect invalidates any status request still in flight.
+  let statusRequest = 0;
   const unsubs: Array<() => void> = [];
 
   function safeHandle(): MoonrakerProxyHandle | null {
@@ -73,15 +77,20 @@ function createJobQueueCore(api: PluginApi, printerId: string) {
   }
 
   async function refresh(gen: number): Promise<void> {
+    const request = ++statusRequest;
     const s = await req<any>('server.job_queue.status');
-    if (gen !== generation) return;
+    if (gen !== generation || request !== statusRequest) return;
     if (s == null) {
       available = false;
       jobs = [];
       state = 'unknown';
+      fresh = false;
     } else {
       available = true;
       applyStatus(s);
+      // Fleet filters need a complete status before trusting cached queue data.
+      fresh = typeof s.queue_state === 'string'
+        && (Array.isArray(s.queued_jobs) || Array.isArray(s.updated_queue));
     }
   }
 
@@ -116,15 +125,22 @@ function createJobQueueCore(api: PluginApi, printerId: string) {
 
   function teardown(): void {
     generation++;
+    statusRequest++;
     for (const u of unsubs.splice(0)) u();
   }
 
-  async function init(): Promise<void> {
+  function init(): void {
     const gen = ++generation;
     const h = safeHandle();
     if (!h) return;
 
     unsubs.push(
+      h.onConnectionStatusChange((connection) => {
+        if (gen !== generation || connection === 'open') return;
+        // A reconnect must not expose tags derived from the previous socket session.
+        statusRequest++;
+        fresh = false;
+      }),
       h.onReady(() => {
         if (gen === generation) void refresh(gen);
       }),
@@ -137,11 +153,9 @@ function createJobQueueCore(api: PluginApi, printerId: string) {
         applyStatus(delta);
       }),
     );
-
-    await refresh(gen);
   }
 
-  void init();
+  init();
 
   function destroy(): void {
     teardown();
@@ -156,6 +170,9 @@ function createJobQueueCore(api: PluginApi, printerId: string) {
     },
     get available() {
       return available;
+    },
+    get fresh() {
+      return fresh;
     },
     remove,
     clearAll,

@@ -87,7 +87,7 @@ What the CLI checks before anything lands in `extensions/`:
 - the archive is at most 20 MB and unpacks to at most 100 MB and 5000 entries;
 - `manifest.json` from the archive has the same `id`/`version` as the registry entry;
 - `pluginApi` of the entry fits the host: same MAJOR, MINOR not above the host's
-  (currently `1.1`). Missing fields and the historical integer `1` are diagnosed as
+  (currently `1.2`). Missing fields and the historical integer `1` are diagnosed as
   `0.7` and rejected as a different MAJOR;
 - its [dependencies](plugin-development.md#dependencies) fit: plugins from `requires` are
   installed first, an installed one older than `dependencies` asks is updated; the CLI

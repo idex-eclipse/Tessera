@@ -80,6 +80,10 @@ import LedChipPicker from './leds/components/chips/LedChipPicker.svelte';
 defineMpuElement('mpu-core-widgets-chip-led', LedChip);
 defineMpuElement('mpu-core-widgets-chip-led-picker', LedChipPicker);
 
+// Fleet
+import LedsFleetPanel from './leds/components/fleet/LedsFleetPanel.svelte';
+defineMpuElement('mpu-core-widgets-fleet-leds', LedsFleetPanel);
+
 
 /** CAMERA */
 //Widget
@@ -89,12 +93,20 @@ defineMpuElement('mpu-widgets-camera', CameraWidget);
 defineMpuElement('mpu-widgets-camera-header', CameraHeader);
 import FleetCameraPanel from './camera/components/fleet/CameraPanel.svelte';
 defineMpuElement('mpu-core-widgets-fleet-camera', FleetCameraPanel);
+import CameraHealthSection from './camera/components/fleet/CameraHealthSection.svelte';
+defineMpuElement('mpu-core-widgets-fleet-camera-health', CameraHealthSection);
 
 
 /** FILAMENT SENSORS */
 //Widget
 import FilamentWidget from './filament-sensors/components/widgets/Filament/FilamentWidget.svelte';
 defineMpuElement('mpu-widgets-filament', FilamentWidget);
+
+// Fleet Health uses a System extension, while the overlay watches every printer.
+import FilamentHealthSection from './filament-sensors/components/fleet/FilamentHealthSection.svelte';
+import FilamentMonitor from './filament-sensors/components/overlays/FilamentMonitor.svelte';
+defineMpuElement('mpu-core-widgets-fleet-filament-health', FilamentHealthSection);
+defineMpuElement('mpu-core-widgets-filament-monitor', FilamentMonitor);
 
 // Quick access chip
 import FilamentChip from './filament-sensors/components/chips/FilamentChip.svelte';
@@ -107,3 +119,5 @@ defineMpuElement('mpu-core-widgets-chip-filament-picker', FilamentChipPicker);
 //Widget
 import JobQueueWidget from './job-queue/components/widgets/JobQueue/JobQueueWidget.svelte';
 defineMpuElement('mpu-widgets-job-queue', JobQueueWidget);
+import JobQueueFleetPanel from './job-queue/components/fleet/JobQueueFleetPanel.svelte';
+defineMpuElement('mpu-core-widgets-fleet-job-queue', JobQueueFleetPanel);

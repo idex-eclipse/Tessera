@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import { ExtensionPoint, useWidget, useI18n } from '../../../../../../plugin-sdk/src/svelte/index';
   import type { MpuParams } from '../../../../../../plugin-sdk/src/types';
   import ConfirmDialog from '../../../../../shared/confirm-dialog.svelte';
@@ -9,6 +10,9 @@
   import CameraDialog from '../../shared/CameraDialog.svelte';
   import CameraViewer from '../../shared/CameraViewer.svelte';
   import { useCameras } from '../../../data/use-cameras.svelte.ts';
+  import { cameraKey } from '../../../lib/camera-utils.ts';
+  import { clearWidgetCameraObserver, reportWidgetCameraStatus } from '../../../../notifications.ts';
+  import type { WebcamItem } from '../../../data/use-cameras.svelte.ts';
   import { swipeDirection } from '../../../lib/camera-utils';
 
   const api = useWidget();
@@ -18,6 +22,35 @@
   let viewerOpen = $state(false);
   let picEl = $state<HTMLElement | null>(null);
   let fps = $state<number | null>(null);
+  const streamObserver = Symbol('camera-widget-stream');
+  let observedCameraKey: string | null = null;
+
+  // Camera selection and extension tabs can replace the player without a recovery
+  // event; release that renderer's observation when its stream disappears.
+  $effect(() => {
+    const key = store.active ? `${api.printer.id}:${cameraKey(store.active)}` : null;
+    if (observedCameraKey && (key !== observedCameraKey || store.activeTab !== 'live')) {
+      clearWidgetCameraObserver(streamObserver);
+      observedCameraKey = null;
+    }
+  });
+
+  /** Forwards only the selected built-in stream to the printer-scoped notifier. */
+  function onAvailabilityChange(camera: WebcamItem, status: 'available' | 'unavailable' | 'unknown'): void {
+    const key = `${api.printer.id}:${cameraKey(camera)}`;
+    if (status === 'unknown') {
+      if (observedCameraKey === key) {
+        clearWidgetCameraObserver(streamObserver);
+        observedCameraKey = null;
+      }
+      return;
+    }
+    if (store.activeTab !== 'live' || !store.active || cameraKey(store.active) !== cameraKey(camera)) return;
+    observedCameraKey = key;
+    reportWidgetCameraStatus(api, api.printer.id, camera, streamObserver, status);
+  }
+
+  onDestroy(() => clearWidgetCameraObserver(streamObserver));
 
   let multi = $derived(store.enabled.length > 1);
   let index = $derived(store.enabled.findIndex((c) => c.name === store.active?.name));
@@ -135,7 +168,9 @@
               {#snippet original()}
                 <!-- the guard only re-narrows `store.active` for TypeScript: it is lost inside a snippet -->
                 {#if store.active}
-                  <CameraStream camera={store.active} paused={viewerOpen} bind:fps />
+                  {#key cameraKey(store.active)}
+                    <CameraStream camera={store.active} paused={viewerOpen} bind:fps {onAvailabilityChange} />
+                  {/key}
                   {#if store.active.service === 'iframe'}
                     <!-- иначе клик по iframe не доходит до виджета -->
                     <div class="hit"></div>

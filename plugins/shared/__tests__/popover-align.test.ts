@@ -71,4 +71,9 @@ describe('chipPopoverStyle', () => {
     const rect = { left: -50, right: 50, top: 100, bottom: 180 };
     expect(chipPopoverStyle(rect, popover, viewport, false)).toContain('left: 8px;');
   });
+
+  it('clamps a flipped RTL popover inside a narrow viewport', () => {
+    const rect = { left: 145, right: 245, top: 100, bottom: 180 };
+    expect(chipPopoverStyle(rect, { width: 280, height: 200 }, { width: 390, height: 800 }, true)).toContain('left: 102px;');
+  });
 });

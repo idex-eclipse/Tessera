@@ -198,13 +198,19 @@ Search and filters in fleet mode (by printer name, by the file being printed, by
 data channel from plugin to host for fleet mode (the other one, write-only, is the
 [notification center](#notification-center)), and it is deliberately narrow:
 
-- A fleet panel publishes `api.fleet.publish(printerId, { tags, searchText })`
-  and withdraws it with `api.fleet.retract(printerId)`.
+- A fleet panel or persistent plugin overlay publishes
+  `api.fleet.publish(printerId, { tags, searchText })` and withdraws it with
+  `api.fleet.retract(printerId)` when its state disappears or the surface unmounts.
 - `tags` are `{ id, labelKey, icon?, order? }`; `searchText` is a plain string.
 - The host **stores and compares strings only**. It does not know what `printing`
-  or a file name means: it builds filter buttons from the published tags (label via
-  `i18n.t(labelKey)`) and matches the search query against the printer name and
-  `searchText`.
+  or a file name means: it lists published tags as checkboxes in a filter popover
+  (label via `i18n.t(labelKey)`) and matches the search query against the printer
+  name and `searchText`. The user can match any or all selected tags, or negate
+  the entire selected group: NOT (any) shows printers with none of the tags;
+  NOT (all) shows printers missing at least one tag. A printer with no published
+  tags qualifies for a negated result. An empty selection does not filter,
+  regardless of the NOT switch. Search is combined with the tag result using AND.
+  The result bar explains the selected tag rule and shows the current count.
 - Records are keyed by (plugin, printer); several plugins can publish for one
   printer and the host merges them. Unchanged records are deduplicated, and records
   of removed printers are dropped.
@@ -214,6 +220,16 @@ data channel from plugin to host for fleet mode (the other one, write-only, is t
 The system plugin publishes the tags `printing`, `idle` and `klippy-error` and the
 name of the file being printed from its fleet status panel. See
 [plugin-api.md](plugin-api.md#fleet).
+Config publishes its editor and Klipper restart tags from a persistent overlay so
+they remain current while Fleet is closed.
+History publishes the latest finished print's outcome from its Fleet panel. Its
+failed tag includes cancelled and interrupted jobs; an active print does not hide
+the preceding finished outcome. These tags last only while Fleet is open.
+Core Widgets publishes a camera-stream failure tag from its Fleet camera panel;
+the checks and tag last only while Fleet is open, including with the panel hidden.
+Its persistent filament monitor publishes disabled-sensor and missing-filament tags
+for all configured printers, including while Fleet is closed. Core Widgets combines
+these with its camera tag before publishing the plugin's single record per printer.
 
 ## Notification center
 

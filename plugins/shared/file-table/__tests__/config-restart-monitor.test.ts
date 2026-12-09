@@ -64,6 +64,51 @@ describe('Config restart monitor', () => {
     expect(monitor.current()?.phase).toBe('ready');
   });
 
+  it('retains an ordinary save through reload until a new startup reaches ready', () => {
+    const first = fakeTarget();
+    const monitor = new ConfigRestartMonitor('pending-p1', first.target);
+    const changes: boolean[] = [];
+    monitor.subscribeRestartNeeded((needed) => changes.push(needed));
+    monitor.markRestartNeeded();
+    first.state('ready');
+    expect(monitor.restartNeeded()).toBe(true);
+
+    // A restored ready snapshot cannot prove that the saved config was loaded.
+    const second = fakeTarget();
+    const restored = new ConfigRestartMonitor('pending-p1', second.target);
+    expect(restored.restartNeeded()).toBe(true);
+    second.notify('notify_klippy_started');
+    second.notify('notify_klippy_ready');
+    expect(restored.restartNeeded()).toBe(false);
+    expect(changes).toEqual([false, true]);
+    expect(new ConfigRestartMonitor('pending-p2', fakeTarget().target).restartNeeded()).toBe(false);
+  });
+
+  it('hands saved files to a monitored attempt and clears its tag on dismissal', () => {
+    const events = fakeTarget();
+    const monitor = new ConfigRestartMonitor('pending-attempt', events.target);
+    monitor.markRestartNeeded();
+    monitor.start('one', file, null, 'saved');
+    expect(monitor.restartNeeded()).toBe(false);
+    expect(monitor.current()?.phase).toBe('checking');
+    monitor.commandFailed('one', new Error('rejected'));
+    expect(monitor.current()?.phase).toBe('commandError');
+    monitor.dismiss();
+    expect(monitor.current()).toBeNull();
+    expect(monitor.restartNeeded()).toBe(false);
+  });
+
+  it('does not let an older restart clear a config saved during that startup', () => {
+    const events = fakeTarget();
+    const monitor = new ConfigRestartMonitor('pending-later-save', events.target);
+    monitor.start('one', file, null, 'first save');
+    events.notify('notify_klippy_started');
+    monitor.markRestartNeeded();
+    events.notify('notify_klippy_ready');
+    expect(monitor.current()?.phase).toBe('ready');
+    expect(monitor.restartNeeded()).toBe(true);
+  });
+
   it('distinguishes an unconfirmed command from a startup that failed', async () => {
     const events = fakeTarget();
     const monitor = new ConfigRestartMonitor('p1', events.target);

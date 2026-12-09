@@ -914,7 +914,7 @@ describe('plugin-loader / sanitize', () => {
       id: '@test/plugin',
       printerPanels: [
         { id: 'panel1', element: 'mpu-test-panel1' },
-        { id: 'panel2', element: 'mpu-test-panel2', titleKey: 'test.panel2' },
+        { id: 'panel2', element: 'mpu-test-panel2', titleKey: 'test.panel2', defaultSize: { w: 6, h: 1 } },
       ],
     });
 
@@ -927,6 +927,23 @@ describe('plugin-loader / sanitize', () => {
     expect(registry.getPrinterPanels()).toHaveLength(2);
     expect(registry.getPrinterPanels()[0]!.contribution.id).toBe('panel1');
     expect(registry.getPrinterPanels()[1]!.contribution.titleKey).toBe('test.panel2');
+    expect(registry.getPrinterPanels()[1]!.contribution.defaultSize).toEqual({ w: 6, h: 1 });
+  });
+
+  it('rejects printerPanels with malformed defaultSize', async () => {
+    const manifest = createTestManifest({
+      id: '@test/plugin',
+      printerPanels: [
+        { id: 'valid', element: 'mpu-test-valid', defaultSize: { w: 6, h: 1 } },
+        { id: 'zero', element: 'mpu-test-zero', defaultSize: { w: 0, h: 1 } },
+        { id: 'fraction', element: 'mpu-test-fraction', defaultSize: { w: 6.5, h: 1 } },
+      ] as any,
+    });
+    const { loader, registry } = setup({ fetchManifest: vi.fn(async () => manifest) });
+
+    await loader.installRemotePlugin('http://plugin.example.com/manifest.json');
+
+    expect(registry.getPrinterPanels().map((panel) => panel.contribution.id)).toEqual(['valid']);
   });
 
   it('rejects printerPanels without id', async () => {
@@ -1455,9 +1472,10 @@ describe('plugin-loader / eagerActivateSurfacePlugins', () => {
 // ------------------------------------------------------------------
 
 describe('plugin-loader / pluginApi', () => {
-  it('loads a plugin that requires the current API', async () => {
+  it('loads plugins with a compatible API', async () => {
     const manifests: Record<string, PluginManifest> = {
       'http://b/manifest.json': createTestManifest({ id: '@third/current', pluginApi: PLUGIN_API }),
+      'http://c/manifest.json': createTestManifest({ id: '@third/stable', pluginApi: '1.0' }),
     };
     const { loader, settings } = setup({ fetchManifest: vi.fn(async (url: string) => manifests[url]!) });
     for (const url of Object.keys(manifests)) settings.addPlugin(url);
@@ -1465,6 +1483,7 @@ describe('plugin-loader / pluginApi', () => {
     await loader.loadEnabledPlugins();
 
     expect(loader.isLoaded('@third/current')).toBe(true);
+    expect(loader.isLoaded('@third/stable')).toBe(true);
     expect(loader.getLoadFailures()).toEqual([]);
   });
 
@@ -1481,6 +1500,7 @@ describe('plugin-loader / pluginApi', () => {
       'http://integer/manifest.json': createTestManifest({ id: '@third/integer', pluginApi: 1 as unknown as string }),
       'http://legacy/manifest.json': createTestManifest({ id: '@third/legacy', pluginApi: '0.7' }),
       'http://last-legacy/manifest.json': createTestManifest({ id: '@third/last-legacy', pluginApi: '0.14' }),
+      'http://unsupported/manifest.json': createTestManifest({ id: '@third/unsupported', pluginApi: '0.15' }),
     };
     const importModule = vi.fn(async () => ({ default: {} }));
     const { loader, settings } = setup({ fetchManifest: vi.fn(async (url: string) => manifests[url]!), importModule });
@@ -1498,6 +1518,7 @@ describe('plugin-loader / pluginApi', () => {
     });
     expect(byId['@third/major']?.pluginApi?.problem).toBe('major');
     expect(byId['@third/bad']?.pluginApi?.problem).toBe('invalid');
+    expect(byId['@third/unsupported']?.pluginApi?.problem).toBe('major');
     expect(byId['@third/missing']?.pluginApi?.problem).toBe('major');
     expect(byId['@third/integer']?.pluginApi?.problem).toBe('major');
     expect(byId['@third/legacy']?.pluginApi?.problem).toBe('major');

@@ -199,6 +199,8 @@ export async function saveConfigSessionTab(api: PluginApi, printerId: string, id
     if (configBackupRef(tab.ref)) await ops.saveConfigText(tab.ref, submitted, target);
     else await ops.saveText(tab.ref, submitted, target);
     tab.saved = submitted;
+    // A single-file save writes the config without dispatching a Klipper restart.
+    if (klipperConfig(tab)) configRestartMonitor(printerId, target).markRestartNeeded();
     session.error = null;
     return tab.content === submitted;
   } catch (error) {
@@ -263,6 +265,8 @@ export async function saveAllConfigSession(api: PluginApi, printerId: string): P
         const submitted = tab.content;
         await ops.saveConfigText(tab.ref, submitted, target);
         tab.saved = submitted;
+        // Keep a partial batch visible in Fleet even if a later upload fails.
+        configRestartMonitor(printerId, target).markRestartNeeded();
         const existing = attempt.files.find((file) => file.file.path === tab.ref.path);
         if (existing) existing.text = submitted;
         else attempt.files.push({ file: tab.ref, backup: attempt.backups[tab.id] ?? null, text: submitted });

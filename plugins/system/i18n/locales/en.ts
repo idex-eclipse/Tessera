@@ -49,6 +49,7 @@ export const en = {
       bannerStatusEta: 'Print status banner: ETA',
       bannerStatusActions: 'Print status banner: extra buttons',
       panelsRight: 'Extra sections of the right panel',
+      fleetHealthSections: 'Fleet Health sections',
     },
     health: {
       title: 'Printer health',
@@ -391,6 +392,8 @@ export const en = {
   fleet: {
     status: {
       title: 'Print Status',
+      cancelPrinterConfirm: 'Cancel the current print on {name}?',
+      keepPrinting: 'Keep printing',
       idle: 'No active print',
       notPrinting: 'Idle',
       completed: 'Completed',
@@ -407,6 +410,15 @@ export const en = {
       printing: 'Printing',
       idle: 'Idle',
       klippyError: 'Klipper error',
+    },
+    health: {
+      title: 'Machine Health',
+      ok: 'All systems OK',
+      openMonitoring: 'Machine → Monitoring',
+      issuesTooltip: '{state} · {count} issue(s), {crit} critical',
+      cpuTemp: 'CPU temperature {value} °C',
+      failedComponent: 'Moonraker component failed: {name}',
+      moonrakerWarning: 'Moonraker: {text}',
     },
   },
 

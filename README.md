@@ -178,9 +178,9 @@ A view over Moonraker's g-code store with command autocomplete (including **macr
 
 - **Printer tabs** with per-printer dashboard layout, chip strip, widget providers, page visibility and plugin settings
 - **Warm switching** — per-printer hook cores are kept alive across tab changes and fleet drawer cycles, so returning to a printer restores live data without a cold resubscribe flash
-- **Fleet mode** — tap the chevron tab hanging under the header to slide open a drawer showing every printer's camera, print status, tool position, and temperatures in a live card grid. Each card is read-only and talks to its own printer; tap **Activate** to jump to that printer's dashboard. Panels are plugin-contributed (`printerPanels` in the manifest), so third-party plugins can add their own fleet cards.
-- **Fleet search & filters** — the drawer header has a search box (printer name or the file being printed) and filter buttons (printing / idle / Klipper error) with counters. On narrow screens the buttons collapse to icons; the layout is RTL-ready. The search data comes from the fleet panels themselves (`api.fleet`); the host does not interpret it.
-- **Fleet panel editor** — the drawer header includes an **Edit panels** action: reorder fleet panels with drag-and-drop and hide/show them per device. The layout is stored in `mpu:v2:ui` and applied consistently across printer cards. Reordering uses CSS `order` rather than moving DOM nodes, so Custom Elements are not remounted and keep their content and height.
+- **Fleet mode** — open the drawer below the header to see each printer’s health, camera, jobs and queue, or control its lights. Actions target the printer on that card.
+- **Fleet search and filters** — search by printer name or file, then choose filters with printer counts. Match any or all selected filters, or invert either selection.
+- **Fleet panel editor** — resize, move and hide panels on a 12-column grid. Cards can share a layout or keep their own.
 
 <p><img src="docs/screenshots/Fleet-overview.png" alt="Fleet Overview with two printers side by side, one on standby and the other in Klipper shutdown" width="100%" /></p>
 
@@ -381,7 +381,7 @@ The **host** is a deliberately dumb orchestrator: printer tabs, sidebar, dashboa
 <a id="plugin-model"></a>
 ### Plugin model
 
-Remote plugins declare the minimum Plugin API version they use in their manifest (for example, `"pluginApi": "1.0"`). Tessera 1.1.0 supports Plugin API 1.0 and 1.1.
+Remote plugins declare the minimum Plugin API version they use in their manifest (for example, `"pluginApi": "1.0"`). Tessera 1.2.0 supports Plugin API 1.0, 1.1 and 1.2.
 
 ```ts
 interface PluginManifest {
@@ -426,22 +426,12 @@ api.onPrinterChange / onLocaleChange / onThemeChange
 
 **Printer panels** (`printerPanels`) are Custom Elements that render once per printer while fleet mode is open. The host injects `params.printerId`; the panel reads its data through `api.moonrakerFor(printerId)` and persists preferences through `api.settingsFor(printerId)`. Each panel instance is isolated — unmounting one card does not affect others, and closing the drawer tears down all subscriptions cleanly.
 
-The fleet drawer can reorder and hide these panels per device. The host keeps the DOM in stable registration order and changes visual order with CSS `order`, so panels are not remounted when the user drags them. This preserves Custom Element internal state and avoids zero-height collapse artifacts.
-
-Core plugins ship four fleet panels today:
-
-- camera (`@core/widgets`)
-- print status (`@core/system`)
-- tool position (`@core/widgets`)
-- temperatures (`@core/widgets`)
-
-Third-party plugins can contribute their own fleet panels using the same
-contract.
+Plugin API 1.2 adds the optional `printerPanels[].defaultSize` field. The host applies it when adding a panel or resetting a layout. Existing custom sizes are preserved. See the [Fleet panel reference](docs/en/surfaces.md#6-fleet-panels).
 
 <a id="guards"></a>
 ### Guards
 
-Guards are declarative matchers on the request **method string** (e.g. `printer.gcode.script`, `printer.print.start`). The host builds a chain from all matching guards minus the initiator's own (anti-recursion), walks it sequentially, and each handler returns `allow`, `deny` (with attribution) or `freeze` — a parked request the guarding plugin resumes via token after showing its own overlay. Handlers receive the target printer id, so multi-printer and fleet actions can be validated against the printer actually being addressed. Timeouts are fail-closed (10 s decision, 10 min park) and surface in the notification center. Guards never mutate requests, have no priorities beyond registration order, and are a **pre-flight check of local actions, not a security boundary** — prints started from other clients are invisible to them by design.
+Guards are declarative matchers on the request **method string** (e.g. `printer.gcode.script`, `printer.print.start`). The host builds a chain from all matching guards including those of the initiating plugin, walks it sequentially, and each handler returns `allow`, `deny` (with attribution) or `freeze` — a parked request the guarding plugin resumes via token after showing its own overlay. Handlers receive the target printer id, so multi-printer and fleet actions can be validated against the printer actually being addressed. Timeouts are fail-closed (10 s decision, 10 min park) and surface in the notification center. Guards never mutate requests, have no priorities beyond registration order, and are a **pre-flight check of local actions, not a security boundary** — prints started from other clients are invisible to them by design.
 
 <a id="hotkeys-api"></a>
 ### Hotkeys API

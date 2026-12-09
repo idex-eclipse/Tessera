@@ -70,3 +70,12 @@ export function extractWebcams(params: unknown): unknown[] | null {
   const list = (p as { webcams?: unknown } | null)?.webcams;
   return Array.isArray(list) ? list : null;
 }
+
+/**
+ * Gives a camera a stable identity across Moonraker list refreshes.
+ * @param camera The webcam's stable UID and display name.
+ * @returns The UID when available, otherwise a name-based key.
+ */
+export function cameraKey(camera: { uid: string; name: string }): string {
+  return camera.uid ? `uid:${camera.uid}` : `name:${camera.name}`;
+}

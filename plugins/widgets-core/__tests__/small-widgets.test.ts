@@ -5,7 +5,7 @@ import { mapMacroHelp } from '../macros/lib/macro-help';
 import { filamentChips, filamentWidgets } from '../filament-sensors/manifest';
 import { en } from '../i18n/locales/en';
 import { ru } from '../i18n/locales/ru';
-import { jobQueueWidgets } from '../job-queue/manifest';
+import { jobQueueFleet, jobQueueWidgets } from '../job-queue/manifest';
 import { limitsWidgets } from '../limits/manifest';
 import { outputsChips, outputsWidgets } from '../outputs/manifest';
 import { ledsChips, ledsWidgets } from '../leds/manifest';
@@ -71,7 +71,17 @@ describe('locales of the small widgets', () => {
       const f = flat(l);
       expect(f['widgets.jobQueue.unit.m']).toBeTruthy();
       expect(f['widgets.jobQueue.unit.s']).toBeTruthy();
+      // Fleet tags need labels in both bundled locales before the host can render them.
+      for (const key of ['nonEmpty', 'moreThanThree', 'paused']) {
+        expect(f[`fleet.jobQueue.${key}`]).toBeTruthy();
+      }
     }
+  });
+
+  it('registers a compact Job Queue fleet launcher', () => {
+    expect(jobQueueFleet).toEqual([
+      expect.objectContaining({ id: 'fleet-job-queue', defaultSize: { w: 4, h: 1 } }),
+    ]);
   });
 });
 

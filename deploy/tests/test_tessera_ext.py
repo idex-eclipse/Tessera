@@ -595,11 +595,9 @@ class VersionedRegistryTests(Base):
             json.dump({'schema': 1, 'plugins': self.entries}, f)
         return entry
 
-    def test_plugin_api_12_falls_back_on_host_11_and_status_has_one_row(self):
-        # The 1.1 beta must not expose a Fleet-era release as installable.
-        self.assertEqual(ext.HOST_PLUGIN_API, '1.1')
+    def test_newer_plugin_api_falls_back_and_status_has_one_row(self):
         self.publish_version('acme/hello', '1.0.0', 'hello')
-        self.publish_version('acme/hello', '2.0.0', 'hello', plugin_api='1.2')
+        self.publish_version('acme/hello', '2.0.0', 'hello', plugin_api='1.3')
         registry = ext.load_registries()
         rows = ext.collect_status(registry['plugins'], {}, registry['sources'])
         self.assertEqual(len(rows), 1)
@@ -608,15 +606,15 @@ class VersionedRegistryTests(Base):
             ext.cmd_install('hello')
         self.assertEqual(ext.scan_installed()['acme/hello']['version'], '1.0.0')
 
-    def test_plugin_api_12_only_release_is_incompatible_on_host_11(self):
-        # A registry with no 1.1-compatible release must remain visible but unavailable.
-        self.assertEqual(ext.HOST_PLUGIN_API, '1.1')
-        self.publish_version('acme/hello', '2.0.0', 'hello', plugin_api='1.2')
+    def test_plugin_api_13_only_release_is_incompatible_on_host_12(self):
+        # A registry with no 1.2-compatible release must remain visible but unavailable.
+        self.assertEqual(ext.HOST_PLUGIN_API, '1.2')
+        self.publish_version('acme/hello', '2.0.0', 'hello', plugin_api='1.3')
         registry = ext.load_registries()
         rows = ext.collect_status(registry['plugins'], {}, registry['sources'])
         self.assertEqual(rows[0]['state'], 'incompatible')
         self.assertIsNone(rows[0]['compatible_version'])
-        with self.assertRaisesRegex(ext.ExtError, 'needs plugin API 1.2, host provides 1.1'):
+        with self.assertRaisesRegex(ext.ExtError, 'needs plugin API 1.3, host provides 1.2'):
             ext.cmd_install('hello')
 
     def test_manual_install_remains_an_api_conflict(self):

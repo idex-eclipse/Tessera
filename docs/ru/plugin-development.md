@@ -38,7 +38,7 @@ React, Vue, Lit или голом JavaScript выглядит для хоста 
 - хранить свои настройки (`api.settingsFor(printerId)`);
 - показывать страницы, виджеты дашборда, баннеры, оверлеи, чипы быстрого доступа,
   панели fleet-режима;
-- перехватывать запросы других плагинов гардами (`allow`/`deny`/`freeze`);
+- проверять свои запросы и запросы других плагинов гардами (`allow`/`deny`/`freeze`);
 - регистрировать горячие клавиши;
 - переводить свой интерфейс на языки хоста.
 
@@ -450,7 +450,7 @@ interface PluginManifest {
 
 `pluginApi` — версия контракта плагинов, которая нужна плагину: `PluginApi`, манифест и
 CE-контракт. Своя версия у хоста — в `plugin-sdk/src/api-level.ts` (`PLUGIN_API`,
-сейчас `1.1`; её показывает Settings → About).
+сейчас `1.2`; её показывает Settings → About).
 
 - **MINOR** растёт при каждом обратно совместимом добавлении: новый метод `PluginApi`,
   поле или поверхность манифеста. **MAJOR** зарезервирован для несовместимых изменений.
@@ -478,6 +478,7 @@ CE-контракт. Своя версия у хоста — в `plugin-sdk/src/
 | `0.14` | необязательные действия — Custom Elements плагина — в `api.notifications.push` ([plugin-api.md](plugin-api.md#notifications)) |
 | `1.0` | удалены `api.moonraker()`, `api.settings` и `useMoonraker`; `moonrakerFor` и `settingsFor` требуют явный ID принтера |
 | `1.1` | необязательное поле `hotkeys[].when` для контекстных сочетаний редактора ([hotkeys.md](hotkeys.md#клавиши-модального-редактора)) |
+| `1.2` | необязательное поле `printerPanels[].defaultSize` для новых и сброшенных fleet-раскладок |
 
 ### Зависимости
 
@@ -512,7 +513,7 @@ CE-контракт. Своя версия у хоста — в `plugin-sdk/src/
 
 | Вклад | Обязательные непустые строки |
 |---|---|
-| `overlays[]`, `banners[]`, `printerPanels[]` | `id`, `element` |
+| `overlays[]`, `banners[]`, `printerPanels[]` | `id`, `element`; у fleet-поля `defaultSize`, если оно задано, `w` и `h` должны быть положительными целыми |
 | `collapsedBanners[]` | `id`, `banner` (id баннера того же плагина), `element` |
 | `chips[]` | `type`, `provider`, `titleKey`, `element`, `pickerElement` |
 | `hotkeys[]` | `id`, `keys`, `handler`; `scope` ∈ `global`/`dashboard`/`plugin`; `keys` должен разбираться; `allowInInputs`, если задан, — boolean; `when`, если задан, — `editor` или `page-or-editor` и требует `scope: plugin` |

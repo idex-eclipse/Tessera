@@ -48,6 +48,7 @@ export const ru = {
       bannerStatusEta: 'Баннер статуса печати: оставшееся время',
       bannerStatusActions: 'Баннер статуса печати: дополнительные кнопки',
       panelsRight: 'Дополнительные секции правой панели',
+      fleetHealthSections: 'Секции состояния машины во Fleet',
     },
     health: {
       title: 'Состояние принтера',
@@ -383,6 +384,8 @@ export const ru = {
 
   fleet: {
     status: {
+      cancelPrinterConfirm: 'Отменить текущую печать на принтере «{name}»?',
+      keepPrinting: 'Продолжить печать',
       title: 'Статус печати',
       idle: 'Нет активной печати',
       notPrinting: 'Ожидание',
@@ -400,6 +403,15 @@ export const ru = {
       printing: 'Печатает',
       idle: 'Простаивает',
       klippyError: 'Ошибка Klipper',
+    },
+    health: {
+      title: 'Состояние машины',
+      ok: 'Все системы в норме',
+      openMonitoring: 'Система → Мониторинг',
+      issuesTooltip: '{state} · проблем: {count}, критичных: {crit}',
+      cpuTemp: 'Температура CPU {value} °C',
+      failedComponent: 'Компонент Moonraker не работает: {name}',
+      moonrakerWarning: 'Moonraker: {text}',
     },
   },
 

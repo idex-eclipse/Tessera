@@ -265,6 +265,7 @@ export const en = {
       settings: 'Camera settings',
       noCameras: 'No cameras configured',
       offline: 'Camera is offline',
+      streamFailedNotification: 'Camera "{camera}" on {printer} is unavailable',
       add: 'Add camera',
       edit: 'Edit camera',
       delete: 'Delete camera',
@@ -318,6 +319,7 @@ export const en = {
     },
     jobQueue: {
       title: 'Job queue',
+      fleetDialogTitle: 'Job Queue — {name}',
       empty: 'Queue is empty',
       unavailable: 'Job queue is not configured',
       state: {
@@ -342,9 +344,22 @@ export const en = {
   },
 
   fleet: {
+    jobQueue: {
+      nonEmpty: 'Queue is not empty',
+      moreThanThree: 'Queue has more than 3 jobs',
+      paused: 'Queue is paused',
+    },
+    filament: {
+      notReady: 'Filament sensor status unavailable',
+      unknown: 'Unknown',
+      runout: 'Filament lost on {printer}: {sensor}',
+      sensorDisabled: 'Filament sensor disabled',
+      notDetected: 'Filament not detected',
+    },
     camera: {
       title: 'Camera',
       noCameras: 'No enabled webcams on this printer',
+      streamUnavailable: 'Camera stream unavailable',
     },
     position: {
       title: 'Tool Position',
@@ -353,8 +368,15 @@ export const en = {
     },
     temps: {
       title: 'Temperatures',
+      editTarget: 'Set target for {name}',
+      invalidTarget: 'Enter a temperature within this sensor’s limits, or 0 to turn it off.',
+      setFailed: 'Could not set the target temperature. Check the printer connection and try again.',
       notReady: 'Klipper not ready',
       noHeaters: 'No heaters configured',
+    },
+    leds: {
+      title: 'Lights',
+      empty: 'No LEDs configured',
     },
   },
 };

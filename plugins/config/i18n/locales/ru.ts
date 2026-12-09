@@ -1,5 +1,9 @@
 export const ru = {
   config: {
+    fleet: {
+      unsaved: 'Есть несохранённые правки в Config',
+      restartNeeded: 'Требуется или не удался перезапуск Klipper после сохранения',
+    },
     title: 'Файлы конфигурации',
     otherTitle: 'Другие файлы',
     name: 'Имя',

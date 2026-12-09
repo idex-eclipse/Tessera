@@ -42,7 +42,8 @@ const TILE_ROOT = {
 };
 const BUNDLES = new Set(['widgets-core']);
 const BUNDLE_ROOT = {
-  files: new Set(['index.ts', 'manifest.ts', 'notifications.ts']),
+  // Cross-widget Fleet contributions need one coordinator at the bundle root.
+  files: new Set(['index.ts', 'manifest.ts', 'notifications.ts', 'fleet-contributions.ts']),
   dirs: new Set(['__tests__', 'i18n']),
 };
 

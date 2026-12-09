@@ -402,7 +402,8 @@ Fleet mode is a full-screen host drawer with a grid of cards for all printers.
 
 ```json
 { "printerPanels": [ { "id": "acme-state", "element": "acme-state-panel",
-                       "titleKey": "hello.fleet.state" } ] }
+                       "titleKey": "hello.fleet.state",
+                       "defaultSize": { "w": 6, "h": 1 } } ] }
 ```
 
 - The element is created **one instance per configured printer**.
@@ -410,23 +411,64 @@ Fleet mode is a full-screen host drawer with a grid of cards for all printers.
   otherwise the CE would be re-created.
 - Read your printer's data through `api.moonrakerFor(params.printerId)` and
   settings through `api.settingsFor(params.printerId)`.
-- The stable API has no active-printer shortcuts: always use the explicit
-  `params.printerId` supplied to the panel.
-- Panels stack inside the card in registration order. The user can reorder and
-  hide panels ("Edit panels" in the fleet header); `titleKey` is used as the name
-  in that editor.
-- Making panels **read-only** is recommended: actions on non-active printers are
-  not recommended yet (guards of plugins unaware of the target printer would
-  decide based on the active one — see
-  [guards.md](guards.md#target-scoped-guards)).
+- The stable API has no active-printer shortcuts: use the explicit panel printer ID.
+- Panels occupy cells in a 12-column grid inside each card. The fleet grid editor
+  lets the user drag panels, resize them from any side or corner (down to one row),
+  and choose which panels appear through the labelled Panels button in the card
+  header. Arrow keys move a focused panel; Shift+arrows
+  resize it. Each card header has a "Sync layout" checkbox in edit mode. It is on
+  by default: synced cards use one shared template, while an unsynced card keeps
+  its own layout. `titleKey` supplies the panel's name in the editor. Panel borders
+  are shown only while editing. Resize handles cover each entire side and highlight
+  on hover. The grid size is centered, and the providing plugin ID appears at the
+  upper left in LTR order.
+- Optional `defaultSize` sets the size only when a panel is first added or the
+  fleet layout is reset. The host clamps positive integer values to width 4–12
+  and height 1–16. Existing saved layouts are never rewritten when a plugin
+  changes its default.
+- History contributes a 4×1 Statistics button. It opens the same printer and
+  filament statistics shown on the History page for that card's printer.
+- History's Fleet panel also publishes success or failure filters for the newest
+  finished job. Cancelled and interrupted jobs count as failures; the filters stay
+  current while Fleet is open even if the panel or card is hidden.
+- Panels may offer actions for their own printer. Send requests through
+  `api.moonrakerFor(params.printerId)` and read printer-specific settings through
+  `api.settingsFor(params.printerId)`. Guards must check `ctx.targetPrinterId` rather than the active
+  printer (see [guards.md](guards.md#target-scoped-guards)).
 - To take part in the fleet **search and filters**, publish an index from the panel
   with `api.fleet.publish(params.printerId, { tags, searchText })` (in an
   `$effect`/`connectedCallback`) and call `api.fleet.retract(params.printerId)` when
   the panel is removed. See [plugin-api.md](plugin-api.md#fleet).
+- A persistent overlay can publish the same printer-specific index when its state
+  must remain available while Fleet is closed; retract it when no tag remains.
 - Closing fleet = unmounting: subscriptions and streams are released. Cache what is
   expensive to re-create (at module level).
-- The panel height follows its content; the host draws the card header (printer
-  name, connection status, "Activate").
+- Bundled Core Widgets 3.4.0 checks every enabled camera while Fleet is open, even
+  when the camera panel is hidden. A failed stream adds the **Camera stream
+  unavailable** filter for that printer; recovery or closing Fleet removes it.
+  MJPEG, snapshots and HLS are checked. `iframe` and WebRTC remain unknown because
+  the built-in player cannot reliably verify them. Hidden panels remain mounted
+  even when a card has no visible panels, so Fleet-scoped checks continue.
+- Bundled Core Widgets 3.5.0 adds **Filament sensor disabled** when any configured
+  sensor is off and **Filament not detected** when any enabled sensor reports no
+  filament, including while the printer is idle. Its existing persistent monitor
+  keeps these filters current while Fleet is closed; they disappear when Klipper
+  is not ready. Both filters can apply to one printer with different sensors.
+- Bundled Core Widgets 3.6.0 adds **Queue is not empty**, **Queue has more than 3
+  jobs**, and **Queue is paused** filters. The Jobs Queue Fleet panel updates them
+  for its printer while Fleet is open, even when the panel or card is hidden.
+  The count covers waiting jobs only; pause can match an empty queue. Unknown or
+  unavailable queue status removes these filters, as does closing Fleet.
+- The panel's height follows its grid size; content that exceeds it scrolls inside
+  the panel. A full-width (12-column) panel has a "Fit content height" checkbox in
+  edit mode. When enabled, each printer card grows that panel to fit its own
+  content to pixel precision and shifts panels below it; disabling it restores the
+  saved grid height. Panels that normally use `height: 100%` for fixed cards can
+  use `height: var(--fleet-panel-content-height, 100%)` so they expose their
+  intrinsic height when fitting is enabled. The bundled camera reserves a 16:9
+  frame even before its image or video provides dimensions.
+  The host draws the card header (printer name, connection status,
+  "Activate").
 
 ---
 
@@ -713,23 +755,60 @@ SDK wrapper, which does all of the above:
 A replacement of `overlay-test-z` takes over the manual probe Accept/Abort controls: it
 must provide them itself.
 
-`@core/system` (all `version: 1`, no params; a contribution gets only its own api), since
-owner version `4.0.0`:
+`@core/system` (all `version: 1`; a contribution gets only its own api):
 
-| Point | kind | mode | Where |
-|---|---|---|---|
-| `tabs` | tab | append | Machine page: extra tabs (deep link `?section=<extPluginId>/<id>`; no Alt+N hotkey) |
-| `tab-overview`, `tab-monitoring`, `tab-maintenance` | tab | replacement | the whole body of a built-in tab (the tab button stays) |
-| `panel-info`, `panel-sd`, `panel-charts` | panel | replacement | System tab: system information, SD card, process charts |
-| `panel-host`, `panel-mcu`, `panel-tmc` | panel | replacement | Monitoring tab: host, MCUs, TMC drivers |
-| `panel-storage`, `panel-database`, `panel-updates` | panel | replacement | Storage & updates tab: storage, database, updates |
-| `panels-overview`, `panels-monitoring`, `panels-maintenance` | panel | append | extra panels at the end of the respective tab |
-| `widget-status` | element | replacement | the whole content of the Status widget (its header stays) |
-| `banner-status`, `banner-klipper-error` | element | replacement | the whole body of the print status and Klipper error banners; the plugin still decides **when** they are shown |
-| `banner-status-collapsed`, `banner-klipper-error-collapsed` | element | replacement | the whole body of the collapsed banners |
-| `banner-status-progress`, `banner-status-eta` | element | replacement | the progress bar with the percentage, and the ETA (while printing) |
-| `banner-status-actions` | action | append | extra buttons next to Pause/Resume/Cancel while printing; context `{ state: 'printing' \| 'paused', filename: string }` |
-| `panels-right` | panel | append | extra sections of the right panel after the built-in ones (expanded view only) |
+| Point | kind | mode | Since | Where |
+|---|---|---|---|---|
+| `tabs` | tab | append | 4.0.0 | Machine page: extra tabs (deep link `?section=<extPluginId>/<id>`; no Alt+N hotkey) |
+| `tab-overview`, `tab-monitoring`, `tab-maintenance` | tab | replacement | 4.0.0 | the whole body of a built-in tab (the tab button stays) |
+| `panel-info`, `panel-sd`, `panel-charts` | panel | replacement | 4.0.0 | System tab: system information, SD card, process charts |
+| `panel-host`, `panel-mcu`, `panel-tmc` | panel | replacement | 4.0.0 | Monitoring tab: host, MCUs, TMC drivers |
+| `panel-storage`, `panel-database`, `panel-updates` | panel | replacement | 4.0.0 | Storage & updates tab: storage, database, updates |
+| `panels-overview`, `panels-monitoring`, `panels-maintenance` | panel | append | 4.0.0 | extra panels at the end of the respective tab |
+| `widget-status` | element | replacement | 4.0.0 | the whole content of the Status widget (its header stays) |
+| `banner-status`, `banner-klipper-error` | element | replacement | 4.0.0 | the whole body of the print status and Klipper error banners; the plugin still decides **when** they are shown |
+| `banner-status-collapsed`, `banner-klipper-error-collapsed` | element | replacement | 4.0.0 | the whole body of the collapsed banners |
+| `banner-status-progress`, `banner-status-eta` | element | replacement | 4.0.0 | the progress bar with the percentage, and the ETA (while printing) |
+| `banner-status-actions` | action | append | 4.0.0 | extra buttons next to Pause/Resume/Cancel while printing; context `{ state: 'printing' \| 'paused', filename: string }` |
+| `panels-right` | panel | append | 4.0.0 | extra sections of the right panel after the built-in ones (expanded view only) |
+| `fleet-health-sections` | element | append | 5.3.0 | extra sections of a printer card's Fleet Health popover; params `{ printerId: string }` |
+
+`fleet-health-sections` contributions stay mounted for the lifetime of their Fleet panel,
+including while its popover is closed. This lets a contribution observe its own
+printer-bound state and update the indicator without requiring the user to open the popover.
+The contribution should render a compact section, or render nothing when it has no details.
+It must use the `printerId` parameter with printer-bound handles such as `moonrakerFor` and
+`settingsFor`, rather than relying on the active printer.
+
+To report aggregate health, the contribution dispatches a bubbling and composed
+`mpu:fleet-health-report` custom event with
+`detail: { severity: 'none' | 'warn' | 'crit'; count: number }`. `none` requires `count: 0`;
+`warn` and `crit` require a positive integer count. System keeps the latest valid report per
+contribution, clears it when the contribution unmounts, and clears and logs a malformed report.
+The worst report is combined with System's own machine health; critical machine problems still
+produce a critical indicator. System receives only severity and count—the contribution owns its
+details, actions and navigation.
+
+Bundled Core Widgets 3.3.0 contributes a read-only filament sensor section here. It shows the
+current sensor states for that card's printer. A detected filament loss from an enabled sensor
+during printing or pause raises a critical notification, and Fleet Health stays critical until
+the sensor recovers or is disabled. A runout already present when the UI connects colors the
+indicator without replaying a notification. The monitor stays active when Fleet is closed.
+Core Widgets 3.5.0 also publishes the current disabled and missing-filament Fleet filters from
+that monitor; the missing-filament filter does not depend on print state.
+From Core Widgets 3.5.1, the Fleet Health section is hidden when that printer has no
+configured filament sensors; the monitor still reports no filament issue to System.
+
+Bundled Core Widgets 3.4.0 contributes a camera section while Fleet is open. It
+lists enabled cameras whose streams failed a browser media check and reports one
+`warn` issue per failed camera. The section renders nothing when no camera has a
+confirmed failure. It uses the same results as the Fleet camera filter.
+
+Bundled Calibrations 4.2.0 contributes a heaters section. It lists the card printer's active
+heater deviation alerts — a sustained gap between temperature and target that usually means the
+PID coefficients need re-tuning — and reports a critical summary while any alert is active.
+Each row deep-links to that printer's Calibrations → Heaters tab. The section renders nothing
+while every heater holds its target.
 
 Not extensible on purpose: the E-stop button, upload & print, and the Pause/Resume/Cancel
 buttons (see "Modes" above). Only a replacement of `banner-status` as a whole takes them over,
@@ -819,6 +898,16 @@ alone triggers a Moonraker restart. If both changed, only Klipper restarts and a
 notification says Moonraker still needs a separate restart. Without changed
 configs, Save all writes ordinary text and closes without restarting. A failed
 write or newer edit prevents restart and keeps the session open.
+Config 4.3.0 publishes two Fleet filters from its persistent overlay: any unsaved
+editable text in that printer's editor, and an unresolved Klipper restart after a
+config save. The latter covers a normal single-file save, a partially saved batch,
+an in-progress restart check, and a failed or unconfirmed attempt. It excludes
+`moonraker.conf`. A normal save remains flagged in `sessionStorage` until an
+observed Klipper `startup` followed by `ready`, even after the editor closes or
+the page reloads. A restart missed entirely during reload stays unconfirmed until
+the next observed startup and ready. A failed or unconfirmed monitored attempt
+remains flagged until the existing Dismiss action; a confirmed ready clears it
+automatically.
 The Config overlay has one top row for tabs across `.cfg`, `.conf`, other text,
 logs and images. The entire row uses the stable surface hover background, and
 vertical mouse-wheel movement scrolls the file tabs horizontally in the current
@@ -996,6 +1085,10 @@ accordion sections of the widget.
 button is shown while the extension is enabled, even when no camera or external service is
 configured. The live camera is selected by default; the choice lasts for the current session
 per printer. A removed extension returns the widget to the live camera.
+The built-in live player on the active printer reports one `error` notification
+when its selected camera stream fails. Retries are silent until a successful frame
+rearms the alert; a later failure reports again. Extension-provided players do not
+report their status through the built-in player.
 
 Not extensible on purpose: chips as a whole, fleet panels (the host gives them the printer id
 and the plugin settings are still bound to the active printer), the Macros groups and the
