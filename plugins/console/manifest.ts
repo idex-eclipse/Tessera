@@ -3,7 +3,7 @@ import type { PluginManifest } from '../../plugin-sdk/src/types';
 export const consoleManifest: PluginManifest = {
   id: '@core/console',
   name: 'Console',
-  version: '4.2.0',
+  version: '5.0.0',
   pluginApi: '1.3',
   setupActions: 'setupConsoleActions',
   actions: [{ id: 'open-console', titleKey: 'console.hotkeys.open', target: 'printer', handler: 'openConsole' }],

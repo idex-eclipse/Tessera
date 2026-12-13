@@ -323,6 +323,7 @@ describe('session lifecycle', () => {
 
 describe('manifest', () => {
   it('opens the captured printer and preserves each configurable binding ID', () => {
+    expect(consoleManifest.version).toBe('5.0.0');
     const location = { hash: '' };
     vi.stubGlobal('location', location);
     const ids = new Set(consoleManifest.actions?.map(action => action.id));
