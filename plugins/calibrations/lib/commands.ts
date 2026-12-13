@@ -42,7 +42,8 @@ export const gcode = {
   zEndstopCalibrate(): string { return 'Z_ENDSTOP_CALIBRATE'; },
   eddyCalibrate(chip: string): string { return `PROBE_EDDY_CURRENT_CALIBRATE CHIP=${chip}`; },
   probeAccuracy(count?: number): string {
-    return count ? `PROBE_ACCURACY PROBE_COUNT=${count}` : 'PROBE_ACCURACY';
+    // Klipper documents the sample count as SAMPLES, including for PROBE_ACCURACY.
+    return count ? `PROBE_ACCURACY SAMPLES=${count}` : 'PROBE_ACCURACY';
   },
   /** Baby-step: MOVE=1 только при припаркованной Z, иначе MOVE=0. */
   setZAdjust(delta: number, move: boolean): string {
@@ -134,10 +135,15 @@ export async function runGcode(moonraker: MoonrakerProxyHandle, script: string):
 /** Send steps separately so a failed measurement prevents later graph generation.
  * @param moonraker Handle pinned to the starting printer.
  * @param lines Ordered G-code commands.
+ * @param signal Optional action cancellation checked before each request.
  * @returns A promise that resolves after the last command or rejects on the first failure.
  */
-export async function runGcodeLines(moonraker: MoonrakerProxyHandle, lines: readonly string[]): Promise<void> {
-  for (const line of lines) await runGcode(moonraker, line);
+export async function runGcodeLines(moonraker: MoonrakerProxyHandle, lines: readonly string[], signal?: AbortSignal): Promise<void> {
+  for (const line of lines) {
+    // Stop before the next side effect when its owning action has been revoked.
+    if (signal?.aborted) return;
+    await runGcode(moonraker, line);
+  }
 }
 
 const CALIBRATIONS_PLUGIN_ID = '@core/calibrations';

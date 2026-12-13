@@ -6,6 +6,7 @@
 
   import { useBedMesh, type BedMeshTools } from '../../../data/use-bed-mesh.svelte.ts';
   import { gcode, runGcode } from '../../../lib/commands.ts';
+  import { calibrationControls } from '../../../actions.ts';
 
   import { useKlippyState } from '../../../../shared/klippy-state/use-klippy-state.svelte.ts';
 
@@ -13,8 +14,7 @@
   const i18n = api.i18n;
   const store = useBedMesh(api);
   const klippy = useKlippyState(api);  
-
-  let pageHref = $derived(`#/p/${api.printer.id}/calibrations`);
+  const clickAction = calibrationControls(api).click;
 
   let busy = $state('');
   let menuOpen = $state(false);
@@ -53,14 +53,14 @@
     menuOpen = false;
   }
 
-  async function run(toolKey: string, script: string): Promise<void> {
+  async function run(printerId: string, toolKey: string, script: string): Promise<void> {
     if (busy) return;
     closeMenu();
 
     // MANUAL_PROBE: скрипт висит до конца сессии зондирования — не await
     if (toolKey === 'manualProbe') {
       busy = toolKey;
-      runGcode(api.moonrakerFor(api.printer.id), script)
+      runGcode(api.moonrakerFor(printerId), script)
         .catch((e) => console.error('[bed-mesh] gcode failed:', script, e))
         .finally(() => {
           busy = '';
@@ -71,10 +71,10 @@
 
     busy = toolKey;
     try {
-      await runGcode(api.moonrakerFor(api.printer.id), script);
-      await store.refresh();
+      await runGcode(api.moonrakerFor(printerId), script);
+      if (api.printer.id === printerId) await store.refresh();
       // После SCREWS_TILT_CALCULATE открываем overlay с результатами
-      if (toolKey === 'screws') store.toggleScrewsOverlay();
+      if (toolKey === 'screws' && api.printer.id === printerId) store.toggleScrewsOverlay();
     } catch (e) {
       console.error('[bed-mesh] gcode failed:', script, e);
     } finally {
@@ -89,7 +89,8 @@
       class="hdr-btn"
       bind:this={btnEl}
       disabled={busy !== '' || !klippy.ready}
-      onclick={toggleMenu}
+      use:clickAction={{ id: 'toggle-mesh-tools-menu', enabled: () => busy === '' && klippy.ready,
+        run: toggleMenu }}
       title={!klippy.ready ? i18n.t('common.klipperNotReady') : i18n.t('bedMesh.widget.tools')}
     >
       {#if busy !== ''}
@@ -100,7 +101,7 @@
     </button>
 
     {#if menuOpen}
-      <div class="menu-backdrop" onclick={closeMenu} role="presentation"></div>
+      <div class="menu-backdrop" use:clickAction={{ id: 'close-mesh-tools-menu', run: closeMenu }} role="presentation"></div>
 
       <div
         class="menu"
@@ -112,7 +113,9 @@
             class="menu-item"
             role="menuitem"
             disabled={busy !== '' || !klippy.ready}
-            onclick={() => run(tool.key, tool.script)}
+            use:clickAction={{ id: 'run-mesh-tool', target: 'printer', titleKey: tool.labelKey,
+              params: () => ({ tool: tool.key }), enabled: () => busy === '' && klippy.ready && store.tools[tool.key],
+              run: ctx => run(ctx.printerId!, tool.key, tool.script) }}
           >
             <span class="item-label">{i18n.t(tool.labelKey)}</span>
             {#if busy === tool.key}
@@ -125,9 +128,11 @@
   {/if}
 
   <!-- Open Page: всегда доступен, даже если инструментов в конфиге нет -->
-  <a class="hdr-btn" href={pageHref} title={i18n.t('bedMesh.widget.openPage')}>
+  <button class="hdr-btn" title={i18n.t('bedMesh.widget.openPage')}
+    use:clickAction={{ id: 'open-mesh-page', target: 'printer', titleKey: 'bedMesh.widget.openPage',
+      run: ctx => { if (ctx.printerId) globalThis.location.hash = `#/p/${encodeURIComponent(ctx.printerId)}/calibrations?section=mesh`; } }}>
     <Icon name="expand" size={15} />
-  </a>
+  </button>
 </div>
 
 <style>
@@ -149,10 +154,6 @@
     color: var(--text-muted);
     cursor: pointer;
     transition: background var(--transition-fast), color var(--transition-fast);
-  }
-
-  a.hdr-btn {
-    text-decoration: none;
   }
 
   .hdr-btn:hover:not(:disabled) {

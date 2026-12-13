@@ -1,5 +1,6 @@
 <script lang="ts">
   import { usePluginApi } from '../../../../../../../plugin-sdk/src/svelte/index';
+  import { calibrationControls } from '../../../../../actions.ts';
 
   let {
     open,
@@ -13,11 +14,15 @@
     existing?: string[];
     defaultName?: string;
     busy?: boolean;
-    onSave: (name: string) => void;
+    onSave: (name: string, printerId: string) => void | Promise<void>;
     onClose: () => void;
   } = $props();
 
-  const i18n = usePluginApi().i18n;
+  const api = usePluginApi();
+  const i18n = api.i18n;
+  const controls = calibrationControls(api);
+  const clickAction = controls.click;
+  const inputAction = controls.input;
 
   let name = $state('');
   let error = $state('');
@@ -31,18 +36,18 @@
 
   let exists = $derived(existing.includes(name.trim()));
 
-  function submit(): void {
+  function submit(printerId: string): void | Promise<void> {
     const trimmed = name.trim();
     if (!trimmed) {
       error = i18n.t('bedMesh.save.required');
       return;
     }
-    onSave(trimmed);
+    return onSave(trimmed, printerId);
   }
 </script>
 
 {#if open}
-  <div class="dialog-backdrop" onclick={onClose} role="presentation"></div>
+  <div class="dialog-backdrop" use:clickAction={{ id: 'close-save-profile', run: onClose }} role="presentation"></div>
 
   <div class="dialog" role="alertdialog" aria-modal="true">
     <div class="dialog-header">
@@ -55,9 +60,12 @@
         <input
           class="field-input"
           type="text"
-          bind:value={name}
+          value={name}
+          use:inputAction={{ id: 'edit-mesh-profile-name',
+            eventParams: event => ({ name: (event.currentTarget as HTMLInputElement).value }),
+            run: ctx => { name = (ctx.params.name ?? ''); error = ''; } }}
           disabled={busy}
-          onkeydown={(e) => e.key === 'Enter' && submit()}
+          onkeydown={(e) => { if (e.key === 'Enter' && !e.isComposing) void api.actions.view(e.currentTarget).invoke('save-profile'); }}
         />
       </label>
 
@@ -70,10 +78,11 @@
     </div>
 
     <div class="dialog-footer">
-      <button class="btn btn-secondary" onclick={onClose} disabled={busy}>
+      <button class="btn btn-secondary" use:clickAction={{ id: 'close-save-profile-button', run: onClose }} disabled={busy}>
         {i18n.t('bedMesh.save.cancel')}
       </button>
-      <button class="btn" onclick={submit} disabled={busy}>
+      <button class="btn" use:clickAction={{ id: 'save-profile', target: 'printer', titleKey: 'bedMesh.save.save',
+        enabled: () => !busy, run: ctx => submit(ctx.printerId!) }} disabled={busy}>
         {i18n.t('bedMesh.save.save')}
       </button>
     </div>

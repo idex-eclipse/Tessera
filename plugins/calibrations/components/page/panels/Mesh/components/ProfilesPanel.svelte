@@ -6,21 +6,25 @@
   import '../../../../../../shared/responsive/card-table.css';
 
   import { gcode, runGcode } from '../../../../../lib/commands';
+  import { calibrationControls } from '../../../../../actions.ts';
   import type { BedMeshStore } from '../../../../../data/use-bed-mesh.svelte.ts';
 
   let { store }: { store: BedMeshStore } = $props();
 
   const api = usePluginApi();
   const i18n = api.i18n;
+  const controls = calibrationControls(api);
+  const clickAction = controls.click;
+  let rootEl = $state<HTMLElement | null>(null);
 
   let busy = $state(''); // 'load:<name>' | 'delete:<name>'
   let deleteTarget = $state<string | null>(null);
 
-  async function exec(action: string, script: string): Promise<boolean> {
+  async function exec(action: string, script: string, printerId: string): Promise<boolean> {
     if (busy) return false;
     busy = action;
     try {
-      await runGcode(api.moonrakerFor(api.printer.id), script);
+      await runGcode(api.moonrakerFor(printerId), script);
       return true;
     } catch (e) {
       console.error('[bed-mesh] gcode failed:', script, e);
@@ -30,26 +34,36 @@
     }
   }
 
-  async function loadProfile(name: string): Promise<void> {
-    if (await exec(`load:${name}`, gcode.bedMeshProfileLoad(name))) {
+  async function loadProfile(name: string, printerId: string): Promise<void> {
+    if (await exec(`load:${name}`, gcode.bedMeshProfileLoad(name), printerId) && api.printer.id === printerId) {
       await store.refresh();
     }
   }
 
-  async function confirmDelete(): Promise<void> {
+  async function confirmDelete(printerId: string): Promise<void> {
     if (!deleteTarget) return;
     const name = deleteTarget;
     deleteTarget = null;
-    if (await exec(`delete:${name}`, gcode.bedMeshProfileDelete(name))) {
+    if (await exec(`delete:${name}`, gcode.bedMeshProfileDelete(name), printerId) && api.printer.id === printerId) {
       await store.refresh();
     }
   }
+  // Dialog callbacks use the table's host view, even though the shared dialog owns its buttons.
+  const bindConfirm = (element: HTMLElement) => controls.bind(element, {
+    id: 'confirm-delete-profile', target: 'printer', titleKey: 'bedMesh.profiles.delete',
+    enabled: () => deleteTarget !== null && busy === '',
+    run: ctx => confirmDelete(ctx.printerId!),
+  });
+  const bindClose = (element: HTMLElement) => controls.bind(element, {
+    id: 'close-delete-profile', run: () => { deleteTarget = null; },
+  });
+  function invoke(id: string): void { if (rootEl) void api.actions.view(rootEl).invoke(id); }
 </script>
 
 {#if store.profileNames.length === 0}
   <p class="empty">{i18n.t('bedMesh.profiles.empty')}</p>
 {:else}
-  <table class="profiles-table card-table">
+  <table class="profiles-table card-table" bind:this={rootEl} use:bindConfirm use:bindClose>
     <thead>
       <tr>
         <th>{i18n.t('bedMesh.profiles.name')}</th>
@@ -83,7 +97,9 @@
             <button
               class="row-btn"
               disabled={busy !== '' || active || !store.tools.profile}
-              onclick={() => loadProfile(name)}
+              use:clickAction={{ id: 'load-mesh-profile', target: 'printer', titleKey: 'bedMesh.profiles.load',
+                params: () => ({ name }), enabled: () => busy === '' && !active && store.tools.profile,
+                run: ctx => loadProfile(name, ctx.printerId!) }}
               title={i18n.t('bedMesh.profiles.load')}
             >
               <Icon name="download" size={14} />
@@ -91,7 +107,9 @@
             <button
               class="row-btn danger"
               disabled={busy !== '' || !store.tools.profile}
-              onclick={() => (deleteTarget = name)}
+              use:clickAction={{ id: 'open-delete-profile', titleKey: 'bedMesh.profiles.delete',
+                params: () => ({ name }), enabled: () => busy === '' && store.tools.profile,
+                run: () => { deleteTarget = name; } }}
               title={i18n.t('bedMesh.profiles.delete')}
             >
               <Icon name="delete" size={14} />
@@ -109,8 +127,8 @@
   message={i18n.t('bedMesh.profiles.deleteConfirm', { name: deleteTarget ?? '' })}
   confirmLabel={i18n.t('bedMesh.profiles.delete')}
   danger={true}
-  onConfirm={confirmDelete}
-  onClose={() => (deleteTarget = null)}
+  onConfirm={() => invoke('confirm-delete-profile')}
+  onClose={() => invoke('close-delete-profile')}
 />
 
 <style>

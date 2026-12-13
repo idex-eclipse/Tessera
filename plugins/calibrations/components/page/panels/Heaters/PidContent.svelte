@@ -3,12 +3,18 @@
   import { usePluginApi } from '../../../../../../plugin-sdk/src/svelte/index';
   import { useCalibrations } from '../../../../data/use-calibrations.svelte.ts';
   import { gcode, runGcode } from '../../../../lib/commands.ts';
+  import { calibrationControls } from '../../../../actions.ts';
   import ConfirmDialog from '../../../../../shared/confirm-dialog.svelte';
   import Icon from '../../../../../shared/icons/Icon.svelte';
 
   const api = usePluginApi();
   const i18n = api.i18n;
   const store = useCalibrations(api);
+  const controls = calibrationControls(api);
+  const clickAction = controls.click;
+  const changeAction = controls.change;
+  const inputAction = controls.input;
+  let rootEl = $state<HTMLDivElement | null>(null);
 
   // Инициализация выбора нагревателя из списка (если текущий не в списке)
   $effect(() => {
@@ -38,13 +44,13 @@
   let currentTemp = $derived(store.state.heaterTemps[store.heatersState.heater]?.actual ?? 0);
   let currentTarget = $derived(store.state.heaterTemps[store.heatersState.heater]?.target ?? 0);
 
-  async function runPid(): Promise<void> {
+  async function runPid(printerId: string): Promise<void> {
     if (!store.heatersState.heater || !targetValid || store.heatersState.tuning) return;
     store.heatersState.result = null;
     store.heatersState.tuning = true;
     busy = 'pid';
     try {
-      await runGcode(api.moonrakerFor(api.printer.id), gcode.pidCalibrate(store.heatersState.heater, store.heatersState.target));
+      await runGcode(api.moonrakerFor(printerId), gcode.pidCalibrate(store.heatersState.heater, store.heatersState.target));
     } catch (e) {
       store.heatersState.tuning = false;
       console.error('[calibrations] pid failed:', e);
@@ -53,35 +59,50 @@
     }
   }
 
-  function confirmSave(): void {
+  async function confirmSave(printerId: string): Promise<void> {
     saveOpen = false;
     busy = 'save';
-    runGcode(api.moonrakerFor(api.printer.id), gcode.saveConfig())
-      .then(() => { store.heatersState.result = null; })
-      .catch((e) => console.error('[calibrations] save failed:', e))
-      .finally(() => { busy = ''; });
+    try {
+      await runGcode(api.moonrakerFor(printerId), gcode.saveConfig());
+      if (api.printer.id === printerId) store.heatersState.result = null;
+    } finally { busy = ''; }
   }
+  const bindConfirm = (element: HTMLElement) => controls.bind(element, {
+    id: 'confirm-save-config', target: 'printer', titleKey: 'calibrations.saveConfig',
+    enabled: () => saveOpen && busy === '' && !isPrinting, run: ctx => confirmSave(ctx.printerId!),
+  });
+  const bindClose = (element: HTMLElement) => controls.bind(element, {
+    id: 'close-save-config', run: () => { saveOpen = false; },
+  });
+  function invoke(id: string): void { if (rootEl) void api.actions.view(rootEl).invoke(id); }
 </script>
 
-<div class="pid">
+<div class="pid" bind:this={rootEl} use:bindConfirm use:bindClose>
   <div class="grid">
     <div class="controls">
       <label class="field">
         <span class="label">{i18n.t('calibrations.heaters.heater')}</span>
-        <select class="select" bind:value={store.heatersState.heater} disabled={store.heatersState.tuning}>
+        <select class="select" value={store.heatersState.heater} disabled={store.heatersState.tuning}
+          use:changeAction={{ id: 'select-pid-heater', eventParams: event => ({ heater: (event.currentTarget as HTMLSelectElement).value }),
+            run: ctx => { if (store.state.heaters.includes((ctx.params.heater ?? ''))) store.heatersState.heater = (ctx.params.heater ?? ''); } }}>
           {#each store.state.heaters as h (h)}<option value={h}>{h}</option>{/each}
         </select>
       </label>
 
       <label class="field">
         <span class="label">{i18n.t('calibrations.heaters.target')} <span class="hint">/ max {maxTemp}</span></span>
-        <input class="input" type="number" min="1" max={maxTemp} step="1" bind:value={store.heatersState.target} disabled={store.heatersState.tuning} />
+        <input class="input" type="number" min="1" max={maxTemp} step="1" value={store.heatersState.target} disabled={store.heatersState.tuning}
+          use:inputAction={{ id: 'set-pid-target', eventParams: event => ({ value: (event.currentTarget as HTMLInputElement).value }),
+            run: ctx => { store.heatersState.target = Number((ctx.params.value ?? '')); } }} />
         {#if !targetValid}
           <span class="invalid">{i18n.t('calibrations.heaters.invalidTarget', { max: String(maxTemp) })}</span>
         {/if}
       </label>
 
-      <button class="btn" onclick={runPid} disabled={!targetValid || store.heatersState.tuning || busy !== '' || isPrinting}>
+      <button class="btn" disabled={!targetValid || store.heatersState.tuning || busy !== '' || isPrinting}
+        use:clickAction={{ id: 'run-pid', target: 'printer', titleKey: 'calibrations.heaters.run',
+          enabled: () => targetValid && !store.heatersState.tuning && busy === '' && !isPrinting,
+          run: ctx => runPid(ctx.printerId!) }}>
         {#if store.heatersState.tuning}
           <Loader size="sm" inline text="" /> {i18n.t('calibrations.heaters.tuning')}
         {:else}
@@ -105,7 +126,9 @@
           <div class="card"><span class="card-k">{i18n.t('calibrations.heaters.ki')}</span><span class="card-v mono">{store.heatersState.result.ki.toFixed(3)}</span></div>
           <div class="card"><span class="card-k">{i18n.t('calibrations.heaters.kd')}</span><span class="card-v mono">{store.heatersState.result.kd.toFixed(3)}</span></div>
         </div>
-        <button class="btn primary" disabled={busy !== '' || isPrinting} onclick={() => (saveOpen = true)}>
+        <button class="btn primary" disabled={busy !== '' || isPrinting}
+          use:clickAction={{ id: 'open-save-config', enabled: () => busy === '' && !isPrinting,
+            run: () => { saveOpen = true; } }}>
           <Icon name="save" size={14} /> {i18n.t('calibrations.saveConfig')}
         </button>
       {:else if !store.heatersState.tuning}
@@ -122,8 +145,8 @@
     message={i18n.t('calibrations.heaters.saveConfirmText')}
     confirmLabel={i18n.t('calibrations.heaters.saveConfig')}
     danger={true}
-    onConfirm={confirmSave}
-    onClose={() => (saveOpen = false)}
+    onConfirm={() => invoke('confirm-save-config')}
+    onClose={() => invoke('close-save-config')}
   />
 {/if}
 

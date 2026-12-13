@@ -12,6 +12,7 @@
     type ChartData,
   } from '../../../../../shared/uplot-core/index.ts';
   import { gcode, runGcode } from '../../../../lib/commands.ts';
+  import { calibrationControls } from '../../../../actions.ts';
   import HeatersHelp from './HeatersPanelHelp.svelte';
   import HeaderHelp from '../../../../../shared/header-help/HeaderHelp.svelte';
   import ConfirmDialog from '../../../../../shared/confirm-dialog.svelte';
@@ -27,6 +28,11 @@
   const i18n = api.i18n;
   const store = useCalibrations(api);
   const monitor = useHeaterMonitor(api);
+  const controls = calibrationControls(api);
+  const clickAction = controls.click;
+  const changeAction = controls.change;
+  const inputAction = controls.input;
+  let rootEl = $state<HTMLElement | null>(null);
 
   // --- параметры из настроек ---
   const DEFAULT_THRESHOLD = 5;
@@ -35,10 +41,6 @@
   const thresholdSetting = useSetting(api, 'deviationThreshold', DEFAULT_THRESHOLD, asNumber());
   const threshold = $derived(thresholdSetting.value);
   let menuOpen = $state(false);
-
-  function setThreshold(v: number): void {
-    thresholdSetting.set(v);
-  }
 
   // --- меню ---
   $effect(() => {
@@ -102,25 +104,34 @@
     store.heatersState.heater && targetValid ? gcode.pidCalibrate(store.heatersState.heater, store.heatersState.target) : '',
   );
 
-  async function runPid(): Promise<void> {
+  async function runPid(printerId: string): Promise<void> {
     if (!store.heatersState.heater || !targetValid || store.heatersState.tuning || !pidScript) return;
     store.heatersState.result = null;
     store.heatersState.tuning = true;
     try {
-      await runGcode(api.moonrakerFor(api.printer.id), pidScript);
+      await runGcode(api.moonrakerFor(printerId), pidScript);
     } catch (e) {
       store.heatersState.tuning = false;
       console.error('[calib-debug] runPid: request rejected', e);
     }
   }
-  function confirmSave(): void {
+  async function confirmSave(printerId: string): Promise<void> {
     saveOpen = false;
-    runGcode(api.moonrakerFor(api.printer.id), gcode.saveConfig())
-      .then(() => {
-        store.heatersState.result = null;
-      })
-      .catch((e) => console.error('[calibrations] save failed:', e));
+    await runGcode(api.moonrakerFor(printerId), gcode.saveConfig());
+    if (api.printer.id === printerId) store.heatersState.result = null;
   }
+  const bindConfirm = (element: HTMLElement) => controls.bind(element, {
+    id: 'confirm-save-config', target: 'printer', titleKey: 'calibrations.saveConfig',
+    enabled: () => saveOpen && !isPrinting, run: ctx => confirmSave(ctx.printerId!),
+  });
+  const bindClose = (element: HTMLElement) => controls.bind(element, {
+    id: 'close-save-config', run: () => { saveOpen = false; },
+  });
+  const bindHelp = (node: HTMLButtonElement, toggle: () => void) => {
+    const mounted = controls.click(node, { id: 'toggle-heaters-help', run: toggle });
+    return () => mounted.destroy();
+  };
+  function invoke(id: string): void { if (rootEl) void api.actions.view(rootEl).invoke(id); }
 
   // --- график ---
   let defs = $derived.by<SeriesDef[]>(() => {
@@ -162,17 +173,15 @@
   );
 </script>
 
-<section class="panel">
+<section class="panel" bind:this={rootEl} use:bindConfirm use:bindClose>
   <header class="panel-header">
     <span class="panel-title">{i18n.t('calibrations.heaters.title')}</span>
     <div class="header-actions">
       <div class="menu-wrap" data-menu="heaters">
         <button
           class="icon-btn"
-          onclick={(e) => {
-            e.stopPropagation();
-            menuOpen = !menuOpen;
-          }}
+          use:clickAction={{ id: 'toggle-heaters-settings', stopPropagation: true,
+            run: () => { menuOpen = !menuOpen; } }}
           title={i18n.t('calibrations.heaters.settings')}
           aria-label={i18n.t('calibrations.heaters.settings')}
         >
@@ -189,14 +198,16 @@
                 max="20"
                 step="0.5"
                 value={threshold}
-                onchange={(e) => setThreshold(Number(e.currentTarget.value))}
+                use:changeAction={{ id: 'set-heater-threshold', target: 'printer', titleKey: 'calibrations.heaters.threshold',
+                  eventParams: event => ({ value: (event.currentTarget as HTMLInputElement).value }),
+                  run: ctx => api.settingsFor(ctx.printerId!).set('deviationThreshold', Number((ctx.params.value ?? ''))) }}
               />
             </label>
             <p class="menu-hint">{i18n.t('calibrations.heaters.thresholdHint')}</p>
           </div>
         {/if}
       </div>
-      <HeaderHelp title={i18n.t('calibrations.heaters.title')}>
+      <HeaderHelp title={i18n.t('calibrations.heaters.title')} bindTrigger={bindHelp}>
         <HeatersHelp />
       </HeaderHelp>
     </div>
@@ -210,7 +221,8 @@
           <select
             class="select"
             value={store.heatersState.heater}
-            onchange={(e) => selectHeater(e.currentTarget.value)}
+            use:changeAction={{ id: 'select-heater', eventParams: event => ({ heater: (event.currentTarget as HTMLSelectElement).value }),
+              run: ctx => { if (store.state.heaters.includes((ctx.params.heater ?? ''))) selectHeater((ctx.params.heater ?? '')); } }}
             disabled={store.heatersState.tuning}
           >
             {#each store.state.heaters as h (h)}<option value={h}>{h}</option>{/each}
@@ -227,7 +239,9 @@
             min="1"
             max={maxTemp}
             step="1"
-            bind:value={store.heatersState.target}
+            value={store.heatersState.target}
+            use:inputAction={{ id: 'set-pid-target', eventParams: event => ({ value: (event.currentTarget as HTMLInputElement).value }),
+              run: ctx => { store.heatersState.target = Number((ctx.params.value ?? '')); } }}
             disabled={store.heatersState.tuning}
           />
           {#if !targetValid}
@@ -245,7 +259,9 @@
           <button
             class="btn primary"
             disabled={!targetValid || store.heatersState.tuning || isPrinting}
-            onclick={runPid}
+            use:clickAction={{ id: 'run-pid', target: 'printer', titleKey: 'calibrations.heaters.run',
+              enabled: () => targetValid && !store.heatersState.tuning && !isPrinting,
+              run: ctx => runPid(ctx.printerId!) }}
           >
             {#if store.heatersState.tuning}
               <Loader size="sm" inline text="" /> {i18n.t('calibrations.heaters.tuning')}
@@ -287,7 +303,9 @@
             </div>
           </div>
           <div class="btn-row">
-            <button class="btn primary" disabled={isPrinting} onclick={() => (saveOpen = true)}>
+            <button class="btn primary" disabled={isPrinting}
+              use:clickAction={{ id: 'open-save-config', enabled: () => !isPrinting,
+                run: () => { saveOpen = true; } }}>
               <Icon name="save" size={14} /> {i18n.t('calibrations.saveConfig')}
             </button>
           </div>
@@ -316,8 +334,8 @@
     message={i18n.t('calibrations.heaters.saveConfirmText')}
     confirmLabel={i18n.t('calibrations.saveConfig')}
     danger={true}
-    onConfirm={confirmSave}
-    onClose={() => (saveOpen = false)}
+    onConfirm={() => invoke('confirm-save-config')}
+    onClose={() => invoke('close-save-config')}
   />
 {/if}
 

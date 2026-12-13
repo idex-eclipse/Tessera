@@ -5,7 +5,12 @@ import HeatersHealthSection from '../components/fleet/HeatersHealthSection.svelt
 import { clearHeaterAlerts, publishHeaterAlert } from '../data/heater-alerts.svelte.ts';
 
 vi.mock('../../../plugin-sdk/src/svelte/index', () => ({
-  useI18n: () => ({ t: (key: string) => key }),
+  usePluginApi: () => ({ i18n: { t: (key: string) => key } }),
+}));
+
+// Rendering tests leave Action API dispatch to the dedicated action registry suite.
+vi.mock('../actions.ts', () => ({
+  calibrationControls: () => ({ click: () => ({ destroy: () => {} }) }),
 }));
 
 const TARGET_ALERT = {

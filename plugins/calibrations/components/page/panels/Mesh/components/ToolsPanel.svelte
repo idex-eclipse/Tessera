@@ -3,12 +3,14 @@
   import { usePluginApi } from '../../../../../../../plugin-sdk/src/svelte/index';
 
   import { gcode, runGcode } from '../../../../../lib/commands';
+  import { calibrationControls } from '../../../../../actions.ts';
   import type { BedMeshTools, BedMeshStore } from '../../../../../data/use-bed-mesh.svelte.ts';
 
   let { store }: { store: BedMeshStore } = $props();
 
   const api = usePluginApi();
   const i18n = api.i18n;
+  const clickAction = calibrationControls(api).click;
 
   let busy = $state('');
 
@@ -21,11 +23,11 @@
 
   let visible = $derived(TOOLS.filter((t) => store.tools[t.key]));
 
-  async function run(toolKey: string, script: string): Promise<void> {
+  async function run(printerId: string, toolKey: string, script: string): Promise<void> {
     busy = toolKey;
     try {
-      await runGcode(api.moonrakerFor(api.printer.id), script);
-      await store.refresh();
+      await runGcode(api.moonrakerFor(printerId), script);
+      if (api.printer.id === printerId) await store.refresh();
       // После SCREWS_TILT_CALCULATE открываем overlay с результатами
       if (toolKey === 'screws') store.toggleScrewsOverlay();
     } catch (e) {
@@ -44,7 +46,9 @@
       <button
         class="tool-btn"
         disabled={busy !== ''}
-        onclick={() => run(tool.key, tool.script)}
+        use:clickAction={{ id: 'run-mesh-tool', target: 'printer', titleKey: tool.labelKey,
+          params: () => ({ tool: tool.key }), enabled: () => busy === '' && store.tools[tool.key],
+          run: ctx => run(ctx.printerId!, tool.key, tool.script) }}
       >
         <span class="tool-label">{i18n.t(tool.labelKey)}</span>
         {#if busy === tool.key}

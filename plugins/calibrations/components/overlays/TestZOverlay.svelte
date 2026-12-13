@@ -2,7 +2,6 @@
   import { ExtensionPoint, usePluginApi } from '../../../../plugin-sdk/src/svelte/index';
 
   import { useBedMesh } from '../../data/use-bed-mesh.svelte.ts';
-  import { gcode, runGcode } from '../../lib/commands.ts';
   import { ensurePrinterTracker } from '../../data/printer-tracker.ts';
 
   import { useKlippyState } from '../../../shared/klippy-state/use-klippy-state.svelte.ts';
@@ -24,17 +23,24 @@
   // шаги зондирования: крупные сверху, точные снизу
   const STEP_VALUES = ['1', '0.1', '0.05', '0.025', '0.01', '0.005'];
 
-  async function exec(action: string, script: string): Promise<void> {
+  /** Reuses the same registered probe operation for a button and its shortcut. */
+  async function invoke(element: HTMLButtonElement, action: string, params?: Record<string, string>): Promise<void> {
     if (busy) return;
     busy = action;
     try {
-      await runGcode(api.moonrakerFor(api.printer.id), script);
-      await store.refresh();
-    } catch (e) {
-      console.error('[bed-mesh] manual probe command failed:', script, e);
+      const printerId = api.printer.id;
+      const result = await api.actions.view(element).invoke(action, params);
+      if (result === 'done' && api.printer.id === printerId) await store.refresh();
     } finally {
       busy = '';
     }
+  }
+
+  /** Only the two shortcut step sizes have named actions; the others share one validated action. */
+  function stepAction(value: string, direction: '+' | '-'): { id: string; params?: Record<string, string> } {
+    if (value === '0.1') return { id: direction === '+' ? 'testz-up' : 'testz-down' };
+    if (value === '0.01') return { id: direction === '+' ? 'testz-up-fine' : 'testz-down-fine' };
+    return { id: 'testz-step', params: { step: value, direction } };
   }
 
   function fmt(v: number | null): string {
@@ -77,7 +83,7 @@
           <button
             class="step up"
             disabled={busy !== ''}
-            onclick={() => exec(`testz:+${v}`, gcode.testz(`+${v}`))}
+            onclick={(event) => { const action = stepAction(v, '+'); void invoke(event.currentTarget, action.id, action.params); }}
           >
             +{v}
           </button>
@@ -89,7 +95,7 @@
           <button
             class="step down"
             disabled={busy !== ''}
-            onclick={() => exec(`testz:-${v}`, gcode.testz(`-${v}`))}
+            onclick={(event) => { const action = stepAction(v, '-'); void invoke(event.currentTarget, action.id, action.params); }}
           >
             -{v}
           </button>
@@ -103,14 +109,14 @@
       <button
         class="btn danger"
         disabled={busy !== ''}
-        onclick={() => exec('abort', gcode.abort)}
+        onclick={(event) => void invoke(event.currentTarget, 'probe-abort')}
       >
         {i18n.t('bedMesh.testZ.abort')}
       </button>
       <button
         class="btn primary"
         disabled={busy !== ''}
-        onclick={() => exec('accept', gcode.accept)}
+        onclick={(event) => void invoke(event.currentTarget, 'probe-accept')}
       >
         {i18n.t('bedMesh.testZ.accept')}
       </button>

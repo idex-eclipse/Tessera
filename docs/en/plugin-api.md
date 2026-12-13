@@ -83,7 +83,7 @@ interface PrinterInfo { id: string; name: string; url: string }
 
 ## Plugin-owned actions
 
-Plugin API 1.3 lets a plugin share an operation between its own buttons and keyboard bindings. Console and G-code Preview use this for their pages and widgets. Preview shortcuts remain page-scoped and act on one mounted view; widget controls invoke actions in their own view. Contributions to another plugin belong to the separate extension-point contract.
+Plugin API 1.3 lets a plugin share an operation between its own buttons and keyboard bindings. Console, G-code Preview and Calibrations use this across their pages and widgets. Calibrations also routes its chips, overlays and Fleet Health section through actions: printer commands use the printer captured at invocation, while tab and display controls use their mounted view. Preview shortcuts remain page-scoped and act on one mounted view; widget controls invoke actions in their own view. Contributions to another plugin belong to the separate extension-point contract.
 
 ```json
 {

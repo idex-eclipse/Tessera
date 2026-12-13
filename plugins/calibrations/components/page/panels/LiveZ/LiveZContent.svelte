@@ -2,12 +2,16 @@
   import { usePluginApi } from '../../../../../../plugin-sdk/src/svelte/index';
   import { useCalibrations } from '../../../../data/use-calibrations.svelte.ts';
   import { gcode, runGcode } from '../../../../lib/commands.ts';
+  import { calibrationControls } from '../../../../actions.ts';
   import ConfirmDialog from '../../../../../shared/confirm-dialog.svelte';
   import Icon from '../../../../../shared/icons/Icon.svelte';
 
   const api = usePluginApi();
   const i18n = api.i18n;
   const store = useCalibrations(api);
+  const controls = calibrationControls(api);
+  const clickAction = controls.click;
+  let rootEl = $state<HTMLDivElement | null>(null);
 
   const STEPS = [0.05, 0.025, 0.01, 0.005];
   let step = $state(0.01);
@@ -37,43 +41,44 @@
     return `${v < 0 ? '-' : '+'}${Math.abs(v).toFixed(3)}`;
   }
 
-  async function execSave(key: string, script: string): Promise<boolean> {
-    if (busy !== '') return false;
+  async function execSave(key: string, script: string, printerId: string): Promise<void> {
+    if (busy !== '') return;
     busy = key;
     try {
-      await runGcode(api.moonrakerFor(api.printer.id), script);
-      return true;
-    } catch (e) {
-      console.error('[calibrations] livez failed:', script, e);
-      return false;
+      await runGcode(api.moonrakerFor(printerId), script);
     } finally {
       busy = '';
     }
   }
 
-  function adjust(dir: 1 | -1): void {
+  function adjust(dir: 1 | -1, printerId: string): Promise<void> {
     store.resetLivezApply();
-    void runGcode(api.moonrakerFor(api.printer.id), gcode.setZAdjust(dir * step, zHomed));
+    return runGcode(api.moonrakerFor(printerId), gcode.setZAdjust(dir * step, zHomed));
   }
   
-  async function saveOffset(): Promise<void> {
+  async function saveOffset(printerId: string): Promise<void> {
     const d = delta;
-    if (await execSave('apply', gcode.zOffsetApplyProbe())) {
-      store.applyLivezOffset(d);
-    }
+    await execSave('apply', gcode.zOffsetApplyProbe(), printerId);
+    if (api.printer.id === printerId) store.applyLivezOffset(d);
   }
 
-  function confirmSaveConfig(): void {
+  async function confirmSaveConfig(printerId: string): Promise<void> {
     saveOpen = false;
-    void execSave('save', gcode.saveConfig()).then((ok) => {
-      if (ok) {
-        store.resetLivezState();
-      }
-    });
+    await execSave('save', gcode.saveConfig(), printerId);
+    if (api.printer.id === printerId) store.resetLivezState();
   }
+  const bindConfirm = (element: HTMLElement) => controls.bind(element, {
+    id: 'confirm-save-config', target: 'printer', titleKey: 'calibrations.saveConfig',
+    enabled: () => saveOpen && busy === '' && !isPrinting,
+    run: ctx => confirmSaveConfig(ctx.printerId!),
+  });
+  const bindClose = (element: HTMLElement) => controls.bind(element, {
+    id: 'close-save-config', run: () => { saveOpen = false; },
+  });
+  function invoke(id: string): void { if (rootEl) void api.actions.view(rootEl).invoke(id); }
 </script>
 
-<div class="livez">
+<div class="livez" bind:this={rootEl} use:bindConfirm use:bindClose>
   <div class="rows">
     <div class="vrow">
       <span class="vlabel">{i18n.t('calibrations.liveZ.probeOffset')}</span>
@@ -92,14 +97,17 @@
     <div class="cluster">
       <div class="steps">
         {#each STEPS as s (s)}
-          <button class="cell" class:active={step === s} onclick={() => (step = s)}>{s}</button>
+          <button class="cell" class:active={step === s}
+            use:clickAction={{ id: 'select-livez-step', params: () => ({ step: String(s) }), run: () => { step = s; } }}>{s}</button>
         {/each}
       </div>
       <div class="ud">
-        <button class="cell chev" onclick={() => adjust(1)} title="+{step} mm">
+        <button class="cell chev" use:clickAction={{ id: 'adjust-livez-up', target: 'printer',
+          run: ctx => adjust(1, ctx.printerId!) }} title="+{step} mm">
           <Icon name="chevron-up" size={16} />
         </button>
-        <button class="cell chev" onclick={() => adjust(-1)} title="−{step} mm">
+        <button class="cell chev" use:clickAction={{ id: 'adjust-livez-down', target: 'printer',
+          run: ctx => adjust(-1, ctx.printerId!) }} title="−{step} mm">
           <Icon name="chevron-down" size={16} />
         </button>
       </div>
@@ -109,13 +117,16 @@
       <button
         class="btn"
         disabled={busy !== ''}
-        onclick={saveOffset}
+        use:clickAction={{ id: 'apply-livez-offset', target: 'printer', titleKey: 'calibrations.liveZ.saveOffset',
+          enabled: () => busy === '', run: ctx => saveOffset(ctx.printerId!) }}
         title={i18n.t('calibrations.liveZ.saveOffsetHint')}
       >
         {i18n.t('calibrations.liveZ.saveOffset')}
       </button>
       {#if pendingSave}
-        <button class="btn primary" disabled={busy !== '' || isPrinting} onclick={() => (saveOpen = true)}>
+        <button class="btn primary" disabled={busy !== '' || isPrinting}
+          use:clickAction={{ id: 'open-save-config', enabled: () => busy === '' && !isPrinting,
+            run: () => { saveOpen = true; } }}>
           {i18n.t('calibrations.saveConfig')}
         </button>
       {/if}
@@ -130,8 +141,8 @@
     message={i18n.t('calibrations.liveZ.saveConfirmText')}
     confirmLabel={i18n.t('calibrations.liveZ.saveConfig')}
     danger={true}
-    onConfirm={confirmSaveConfig}
-    onClose={() => (saveOpen = false)}
+    onConfirm={() => invoke('confirm-save-config')}
+    onClose={() => invoke('close-save-config')}
   />
 {/if}
 

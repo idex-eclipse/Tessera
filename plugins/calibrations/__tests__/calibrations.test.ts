@@ -5,13 +5,13 @@ import { analyzeHotkeys } from '../../../host/src/core/hotkeys';
 import { fakeHostHotkeyDeps } from '../../../host/src/core/__tests__/helpers/host-hotkey-deps';
 import { createHostHotkeys } from '../../../host/src/core/host-hotkeys';
 import { guardCalibPrintStart, guardCalibScript, scriptCommands } from '../guards';
-import * as hotkeys from '../hotkeys';
+import { openCalibrations, setupCalibrationsActions, visualTabStep } from '../actions';
 import { calibrationsManifest } from '../manifest';
 import { SURFACE_SPECS } from '../../../host/src/core/surfaces';
 import { en } from '../i18n/locales/en';
 import { ru } from '../i18n/locales/ru';
-import { moveCalibrationsTab, pageUi } from '../state/page-ui-state.svelte';
 import { ensurePrinterTracker, stopPrinterTracker } from '../data/printer-tracker';
+import { gcode } from '../lib/commands';
 
 // ------------------------------------------------------------------
 // Fake PluginApi: подписки и запросы по принтерам
@@ -62,6 +62,7 @@ function createFakeApi(printerIds: string[], queryResult?: (pid: string) => unkn
       if (!handles.has(pid)) handles.set(pid, handleFor(pid));
       return handles.get(pid)!;
     },
+    actions: { invalidate: vi.fn() },
   } as unknown as PluginApi;
 
   return {
@@ -208,74 +209,41 @@ describe('printer tracker', () => {
   });
 });
 
-describe('hotkey handlers', () => {
-  it('TESTZ / ACCEPT / ABORT act only while manual probing is active on the active printer', async () => {
-    const f = createFakeApi(['a']);
-    ensurePrinterTracker(f.api);
-    const sent = () => f.requests.filter((r) => r.method === 'printer.gcode.script').map((r) => (r.params as { script: string }).script);
-
-    await hotkeys.hotkeyTestzUp(f.api);
-    await hotkeys.hotkeyProbeAccept(f.api);
-    expect(sent()).toEqual([]);
-
-    f.emit('a', { manual_probe: { is_active: true } });
-    await hotkeys.hotkeyTestzUp(f.api);
-    await hotkeys.hotkeyTestzDown(f.api);
-    await hotkeys.hotkeyTestzUpFine(f.api);
-    await hotkeys.hotkeyTestzDownFine(f.api);
-    await hotkeys.hotkeyProbeAccept(f.api);
-    await hotkeys.hotkeyProbeAbort(f.api);
-    expect(sent()).toEqual(['TESTZ Z=+0.1', 'TESTZ Z=-0.1', 'TESTZ Z=+0.01', 'TESTZ Z=-0.01', 'ACCEPT', 'ABORT']);
+describe('action hotkeys', () => {
+  it('uses Klipper SAMPLES for the optional probe accuracy count', () => {
+    expect(gcode.probeAccuracy(12)).toBe('PROBE_ACCURACY SAMPLES=12');
+    expect(gcode.probeAccuracy()).toBe('PROBE_ACCURACY');
+  });
+  it('moves through rendered tabs in LTR and RTL visual order', () => {
+    const tabs = ['mesh', 'heaters', 'extension/details'];
+    vi.stubGlobal('document', { documentElement: { getAttribute: () => 'ltr' } });
+    expect(visualTabStep('left', tabs, 'heaters')).toBe('mesh');
+    expect(visualTabStep('left', tabs, 'mesh')).toBe('extension/details');
+    vi.stubGlobal('document', { documentElement: { getAttribute: () => 'rtl' } });
+    expect(visualTabStep('left', tabs, 'heaters')).toBe('extension/details');
+    expect(visualTabStep('right', tabs, 'extension/details')).toBe('heaters');
+    vi.unstubAllGlobals();
   });
 
-  it('tab hotkeys request the matching tab', () => {
-    hotkeys.hotkeyTabHeaters();
-    expect(pageUi.requestedTab).toBe('heaters');
-    const seq = pageUi.seq;
-    hotkeys.hotkeyTabMesh();
-    expect(pageUi.requestedTab).toBe('mesh');
-    expect(pageUi.seq).toBe(seq + 1);
-  });
-
-  it('moves only through rendered tabs in visual LTR and RTL order', () => {
-    pageUi.tabOrder = ['mesh', 'heaters', 'extension/details'];
-    pageUi.activeTab = 'heaters';
-
-    moveCalibrationsTab('left', false);
-    expect(pageUi.requestedTab).toBe('mesh');
-    pageUi.activeTab = 'mesh';
-    moveCalibrationsTab('left', false);
-    expect(pageUi.requestedTab).toBe('extension/details');
-
-    pageUi.activeTab = 'heaters';
-    moveCalibrationsTab('left', true);
-    expect(pageUi.requestedTab).toBe('extension/details');
-    pageUi.activeTab = 'extension/details';
-    moveCalibrationsTab('right', true);
-    expect(pageUi.requestedTab).toBe('heaters');
-  });
-
-  it('declares plugin-scoped digit and arrow tab hotkeys with exported handlers', () => {
+  it('retains plugin-scoped digit and arrow bindings with stable IDs', () => {
     const tabs = (calibrationsManifest.hotkeys ?? []).filter((entry) => entry.id.startsWith('tab-'));
-    expect(tabs.map((entry) => [entry.keys, entry.scope, entry.handler])).toEqual([
-      ['Alt+1', 'plugin', 'hotkeyTabMesh'],
-      ['Alt+2', 'plugin', 'hotkeyTabProbe'],
-      ['Alt+3', 'plugin', 'hotkeyTabHeaters'],
-      ['Alt+4', 'plugin', 'hotkeyTabShaper'],
-      ['Alt+ArrowLeft', 'plugin', 'hotkeyTabLeft'],
-      ['Alt+ArrowRight', 'plugin', 'hotkeyTabRight'],
+    expect(tabs.map((entry) => [entry.keys, entry.scope, entry.action])).toEqual([
+      ['Alt+1', 'plugin', 'tab-mesh'],
+      ['Alt+2', 'plugin', 'tab-probe'],
+      ['Alt+3', 'plugin', 'tab-heaters'],
+      ['Alt+4', 'plugin', 'tab-shaper'],
+      ['Alt+ArrowLeft', 'plugin', 'tab-left'],
+      ['Alt+ArrowRight', 'plugin', 'tab-right'],
     ]);
-    for (const entry of tabs) {
-      expect(typeof (hotkeys as Record<string, unknown>)[entry.handler], entry.handler).toBe('function');
-    }
   });
 });
 
 describe('manifest', () => {
-  it('every guard and hotkey handler is exported by the plugin modules', () => {
-    const exported = { ...hotkeys, guardCalibScript, guardCalibPrintStart } as Record<string, unknown>;
+  it('exports guards and manifest action handlers', () => {
+    const exported = { openCalibrations, setupCalibrationsActions, guardCalibScript, guardCalibPrintStart } as Record<string, unknown>;
     for (const g of calibrationsManifest.guards ?? []) expect(typeof exported[g.handler]).toBe('function');
-    for (const h of calibrationsManifest.hotkeys ?? []) expect(typeof exported[h.handler]).toBe('function');
+    for (const action of calibrationsManifest.actions ?? []) expect(typeof exported[action.handler]).toBe('function');
+    expect(typeof exported[calibrationsManifest.setupActions!]).toBe('function');
   });
 
   it('hotkeys are valid, unique and do not conflict with the host navigation keys', () => {

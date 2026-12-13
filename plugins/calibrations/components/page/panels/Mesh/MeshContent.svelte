@@ -10,6 +10,7 @@
   import { useBedMesh } from '../../../../data/use-bed-mesh.svelte.ts';
   import { gcode, runGcode } from '../../../../lib/commands.ts';
   import { buildGrid, computeStats, formatMm, deviationRgb } from '../../../../lib/mesh-math.ts';
+  import { calibrationControls } from '../../../../actions.ts';
 
   import ProfilesPanel from './components/ProfilesPanel.svelte';
   import ToolsPanel from './components/ToolsPanel.svelte';
@@ -17,6 +18,10 @@
   const api = usePluginApi();
   const i18n = api.i18n;
   const store = useBedMesh(api);
+  const controls = calibrationControls(api);
+  const clickAction = controls.click;
+  const changeAction = controls.change;
+  const inputAction = controls.input;
   // KlipperNotReady гейт уже на уровне CalibrationsPage.svelte
 
   // ------------------------------------------------------------------
@@ -33,22 +38,6 @@
   const interpolated = $derived(interpolatedSetting.value);
   const basePlane = $derived(basePlaneSetting.value);
   const wireframe = $derived(wireframeSetting.value);
-
-  function setExaggeration(v: number): void {
-    exaggerationSetting.set(v);
-  }
-
-  function toggleInterpolated(): void {
-    interpolatedSetting.set(!interpolated);
-  }
-
-  function toggleBasePlane(): void {
-    basePlaneSetting.set(!basePlane);
-  }
-
-  function toggleWireframe(): void {
-    wireframeSetting.set(!wireframe);
-  }
 
   // ------------------------------------------------------------------
   // данные для вьюера
@@ -69,11 +58,11 @@
   let busy = $state<BusyAction>('');
   let saveOpen = $state(false);
 
-  async function exec(action: BusyAction, script: string): Promise<boolean> {
+  async function exec(action: BusyAction, script: string, printerId: string): Promise<boolean> {
     if (busy) return false;
     busy = action;
     try {
-      await runGcode(api.moonrakerFor(api.printer.id), script);
+      await runGcode(api.moonrakerFor(printerId), script);
       return true;
     } catch (e) {
       console.error('[bed-mesh] gcode failed:', script, e);
@@ -84,13 +73,13 @@
   }
 
   /** Команды, мутирующие bed_mesh: после успеха — прямой refresh. */
-  async function execAndRefresh(action: BusyAction, script: string): Promise<void> {
-    if (await exec(action, script)) await store.refresh();
+  async function execAndRefresh(action: BusyAction, script: string, printerId: string): Promise<void> {
+    if (await exec(action, script, printerId) && api.printer.id === printerId) await store.refresh();
   }
 
-  function saveProfile(name: string): void {
+  function saveProfile(name: string, printerId: string): Promise<void> {
     saveOpen = false;
-    void execAndRefresh('save', gcode.bedMeshProfileSave(name));
+    return execAndRefresh('save', gcode.bedMeshProfileSave(name), printerId);
   }
 
   // ------------------------------------------------------------------
@@ -126,11 +115,13 @@
   }
 
   // ползунки не проходят друг сквозь друга
-  function onClipMinInput(): void {
+  function onClipMinInput(value: number): void {
+    clipMin = value;
     if (clipMin > clipMax) clipMin = clipMax;
   }
 
-  function onClipMaxInput(): void {
+  function onClipMaxInput(value: number): void {
+    clipMax = value;
     if (clipMax < clipMin) clipMax = clipMin;
   }
 
@@ -176,7 +167,9 @@
           <select
             class="select"
             value={String(exaggeration)}
-            onchange={(e) => setExaggeration(Number((e.currentTarget as HTMLSelectElement).value))}
+            use:changeAction={{ id: 'set-mesh-exaggeration', target: 'printer', titleKey: 'bedMesh.map.exaggeration',
+              eventParams: event => ({ value: (event.currentTarget as HTMLSelectElement).value }),
+              run: ctx => api.settingsFor(ctx.printerId!).set('view:exaggeration', Number((ctx.params.value ?? ''))) }}
           >
             <option value="50">×50</option>
             <option value="75">×75</option>
@@ -187,24 +180,34 @@
         </label>
 
         <label class="check">
-          <input type="checkbox" checked={interpolated} onchange={toggleInterpolated} />
+          <input type="checkbox" checked={interpolated}
+            use:changeAction={{ id: 'set-mesh-interpolated', target: 'printer', titleKey: 'bedMesh.map.interpolated',
+              eventParams: event => ({ value: String((event.currentTarget as HTMLInputElement).checked) }),
+              run: ctx => api.settingsFor(ctx.printerId!).set('view:interpolated', (ctx.params.value ?? '') === 'true') }} />
           {i18n.t('bedMesh.map.interpolated')}
         </label>
 
         <label class="check">
-          <input type="checkbox" checked={basePlane} onchange={toggleBasePlane} />
+          <input type="checkbox" checked={basePlane}
+            use:changeAction={{ id: 'set-mesh-base-plane', target: 'printer', titleKey: 'bedMesh.map.basePlane',
+              eventParams: event => ({ value: String((event.currentTarget as HTMLInputElement).checked) }),
+              run: ctx => api.settingsFor(ctx.printerId!).set('view:basePlane', (ctx.params.value ?? '') === 'true') }} />
           {i18n.t('bedMesh.map.basePlane')}
         </label>
 
         <label class="check">
-          <input type="checkbox" checked={wireframe} onchange={toggleWireframe} />
+          <input type="checkbox" checked={wireframe}
+            use:changeAction={{ id: 'set-mesh-wireframe', target: 'printer', titleKey: 'bedMesh.map.wireframe',
+              eventParams: event => ({ value: String((event.currentTarget as HTMLInputElement).checked) }),
+              run: ctx => api.settingsFor(ctx.printerId!).set('view:wireframe', (ctx.params.value ?? '') === 'true') }} />
           {i18n.t('bedMesh.map.wireframe')}
         </label>
 
         <button
           class="btn"
           disabled={busy !== '' || !store.tools.profile}
-          onclick={() => (saveOpen = true)}
+          use:clickAction={{ id: 'open-save-profile', enabled: () => busy === '' && store.tools.profile,
+            run: () => { saveOpen = true; } }}
           title={i18n.t('bedMesh.save.trigger')}
         >
           <Icon name="save" size={14} />
@@ -214,7 +217,9 @@
         <button
           class="btn"
           disabled={busy !== '' || !store.tools.calibrate}
-          onclick={() => execAndRefresh('calibrate', gcode.bedMeshCalibrate)}
+          use:clickAction={{ id: 'calibrate-mesh', target: 'printer', titleKey: 'bedMesh.map.calibrate',
+            enabled: () => busy === '' && store.tools.calibrate,
+            run: ctx => execAndRefresh('calibrate', gcode.bedMeshCalibrate, ctx.printerId!) }}
         >
           {i18n.t('bedMesh.map.calibrate')}
         </button>
@@ -222,7 +227,9 @@
         <button
           class="icon-btn"
           disabled={busy !== '' || !store.tools.clear || !store.hasMesh}
-          onclick={() => execAndRefresh('clear', gcode.bedMeshClear)}
+          use:clickAction={{ id: 'clear-mesh', target: 'printer', titleKey: 'bedMesh.map.clear',
+            enabled: () => busy === '' && store.tools.clear && store.hasMesh,
+            run: ctx => execAndRefresh('clear', gcode.bedMeshClear, ctx.printerId!) }}
           title={i18n.t('bedMesh.map.clear')}
         >
           <Icon name="delete" size={14} />
@@ -275,8 +282,10 @@
               min={stats.min}
               max={stats.max}
               step={0.01}
-              bind:value={clipMin}
-              oninput={onClipMinInput}
+              value={clipMin}
+              use:inputAction={{ id: 'set-mesh-clip-min',
+                eventParams: event => ({ value: (event.currentTarget as HTMLInputElement).value }),
+                run: ctx => onClipMinInput(Number((ctx.params.value ?? ''))) }}
               aria-label={i18n.t('bedMesh.map.scale')}
             />
             <input
@@ -286,8 +295,10 @@
               min={stats.min}
               max={stats.max}
               step={0.01}
-              bind:value={clipMax}
-              oninput={onClipMaxInput}
+              value={clipMax}
+              use:inputAction={{ id: 'set-mesh-clip-max',
+                eventParams: event => ({ value: (event.currentTarget as HTMLInputElement).value }),
+                run: ctx => onClipMaxInput(Number((ctx.params.value ?? ''))) }}
               aria-label={i18n.t('bedMesh.map.scale')}
             />
           </div>
@@ -296,7 +307,7 @@
 
           <button
             class="icon-btn"
-            onclick={resetClip}
+            use:clickAction={{ id: 'reset-mesh-clip', run: resetClip }}
             title={i18n.t('bedMesh.map.clipReset')}
           >
             <Icon name="refresh" size={14} />

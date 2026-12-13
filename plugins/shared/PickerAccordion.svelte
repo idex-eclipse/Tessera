@@ -11,23 +11,28 @@
     title,
     count = null,
     open = false,
+    bindTrigger,
     children,
   }: {
     title: string;
     count?: number | null;
     open?: boolean;
+    /** Allows an owner to route the heading button through its own action registry. */
+    bindTrigger?: (node: HTMLButtonElement, toggle: () => void) => () => void;
     children: Snippet;
   } = $props();
 
   let isOpen = $state(open);
+  let triggerEl = $state<HTMLButtonElement | null>(null);
 
   function toggle(): void {
     isOpen = !isOpen;
   }
+  $effect(() => { if (triggerEl && bindTrigger) return bindTrigger(triggerEl, toggle); });
 </script>
 
 <div class="pacc" class:open={isOpen}>
-  <button class="pacc-head" onclick={toggle} aria-expanded={isOpen}>
+  <button class="pacc-head" bind:this={triggerEl} onclick={bindTrigger ? undefined : toggle} aria-expanded={isOpen}>
     <Icon name="chevron-down" size={14}/>
     <span class="pacc-title">{title}</span>
     {#if count !== null}

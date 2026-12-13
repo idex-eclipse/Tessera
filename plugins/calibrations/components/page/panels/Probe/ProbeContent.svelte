@@ -3,6 +3,7 @@
   import { usePluginApi } from '../../../../../../plugin-sdk/src/svelte/index';
   import { useCalibrations } from '../../../../data/use-calibrations.svelte.ts';
   import { gcode, runGcode } from '../../../../lib/commands.ts';
+  import { calibrationControls } from '../../../../actions.ts';
   import { RE_PROBE_ACC, normalizeConsoleLines } from '../../../../lib/parse.ts';
   import ProbeHelp from './ProbePanelHelp.svelte';
   import HeaderHelp from '../../../../../shared/header-help/HeaderHelp.svelte';
@@ -14,6 +15,14 @@
   const api = usePluginApi();
   const i18n = api.i18n;
   const store = useCalibrations(api);
+  const controls = calibrationControls(api);
+  const clickAction = controls.click;
+  const changeAction = controls.change;
+  const inputAction = controls.input;
+  const bindHelp = (node: HTMLButtonElement, toggle: () => void) => {
+    const mounted = controls.click(node, { id: 'toggle-probe-help', run: toggle });
+    return () => mounted.destroy();
+  };
 
   // ------------------------------------------------------------------
   // состояние
@@ -116,14 +125,14 @@
   // действия
   // ------------------------------------------------------------------
 
-  async function run(): Promise<void> {
+  async function run(printerId: string): Promise<void> {
     if (busy !== '' || isPrinting) return;
     accuracy = null;
     log = [];
     busy = selected;
     running = true;
     try {
-      await runGcode(api.moonrakerFor(api.printer.id), script ?? '');
+      await runGcode(api.moonrakerFor(printerId), script ?? '');
     } catch (e) {
       console.error('[calibrations] probe request failed:', script, e);
     } finally {
@@ -145,7 +154,9 @@
   {#if mode === 'eddy' && store.state.eddyChips.length > 1}
     <label class="field">
       <span class="label">{i18n.t('calibrations.probe.chip')}</span>
-      <select class="select" bind:value={eddyChip} disabled={busy !== ''}>
+      <select class="select" value={eddyChip} disabled={busy !== ''}
+        use:changeAction={{ id: 'select-eddy-chip', eventParams: event => ({ chip: (event.currentTarget as HTMLSelectElement).value }),
+          run: ctx => { if (store.state.eddyChips.includes((ctx.params.chip ?? ''))) eddyChip = (ctx.params.chip ?? ''); } }}>
         {#each store.state.eddyChips as c (c)}<option value={c}>{c}</option>{/each}
       </select>
     </label>
@@ -160,7 +171,8 @@
           class="sel-btn"
           class:active={selected === 'accuracy'}
           disabled={busy !== ''}
-          onclick={() => (selected = 'accuracy')}
+          use:clickAction={{ id: 'select-probe-mode', params: () => ({ mode: 'accuracy' }),
+            run: () => { selected = 'accuracy'; } }}
         >
           <span>{a.label}</span>
           <input
@@ -169,7 +181,9 @@
             min="1"
             step="1"
             placeholder="10"
-            bind:value={probeCount}
+            value={probeCount}
+            use:inputAction={{ id: 'set-probe-count', eventParams: event => ({ value: (event.currentTarget as HTMLInputElement).value }),
+              run: ctx => { probeCount = (ctx.params.value ?? ''); } }}
             onclick={(e) => e.stopPropagation()}
             onkeydown={(e) => e.stopPropagation()}
           />
@@ -179,7 +193,8 @@
           class="sel-btn"
           class:active={selected === a.id}
           disabled={busy !== ''}
-          onclick={() => (selected = a.id)}
+          use:clickAction={{ id: 'select-probe-mode', params: () => ({ mode: a.id }),
+            run: () => { selected = a.id; } }}
         >
           {a.label}
         </button>
@@ -191,7 +206,9 @@
   <div class="send-block">
     <code class="gcode mono" title={script}>{script}</code>
     <div class="btn-row">
-      <button class="btn primary" disabled={isPrinting || busy !== ''} onclick={run}>
+      <button class="btn primary" disabled={isPrinting || busy !== ''}
+        use:clickAction={{ id: 'run-probe', target: 'printer', titleKey: 'calibrations.probe.run',
+          enabled: () => !isPrinting && busy === '', run: ctx => run(ctx.printerId!) }}>
         {#if busy !== ''}
           <Loader size="sm" inline text="" /> {i18n.t('calibrations.probe.running')}
         {:else}
@@ -244,7 +261,7 @@
     <header class="panel-header">
       <span class="panel-title">{panelTitle}</span>
       <div class="header-actions">
-        <HeaderHelp title={panelTitle}>
+        <HeaderHelp title={panelTitle} bindTrigger={bindHelp}>
           <ProbeHelp />
         </HeaderHelp>
       </div>

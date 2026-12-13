@@ -12,6 +12,7 @@
    */
   import { untrack } from 'svelte';
   import { usePluginApi } from '../../../../../../plugin-sdk/src/svelte/index';
+  import { calibrationControls } from '../../../../actions.ts';
   import { watchSettings } from '../../../../../shared/settings/watch-settings';
   import { UPlotChart, type SeriesDef, type ChartData } from '../../../../../shared/uplot-core/index.ts';
   import { ForceBuffer } from '../../../../lib/load-cell/force-buffer.ts';
@@ -39,6 +40,9 @@
 
   const api = usePluginApi();
   const i18n = api.i18n;
+  const controls = calibrationControls(api);
+  const clickAction = controls.click;
+  const changeAction = controls.change;
 
   const WINDOWS = [30, 60, 120];
   /** The buffer keeps the longest window, so switching windows needs no refetch. */
@@ -440,7 +444,8 @@
 <section class="force">
   <div class="force-head">
     <span class="force-title">{i18n.t('calibrations.probe.force.title')}</span>
-    <button class="btn" aria-expanded={open} onclick={() => setOpen(!open)}>
+    <button class="btn" aria-expanded={open} use:clickAction={{ id: 'toggle-force-chart',
+      run: () => setOpen(!open) }}>
       {open ? i18n.t('calibrations.probe.force.hide') : i18n.t('calibrations.probe.force.show')}
     </button>
   </div>
@@ -450,17 +455,21 @@
       {#if probes.length > 1}
         <label class="field">
           <span class="label">{i18n.t('calibrations.probe.force.sensor')}</span>
-          <select class="select" bind:value={selected}>
+          <select class="select" value={selected}
+            use:changeAction={{ id: 'select-force-sensor', eventParams: event => ({ sensor: (event.currentTarget as HTMLSelectElement).value }),
+              run: ctx => { if (probes.some(p => p.section === (ctx.params.sensor ?? ''))) selected = (ctx.params.sensor ?? ''); } }}>
             {#each probes as p (p.section)}<option value={p.section}>{p.section}</option>{/each}
           </select>
         </label>
       {/if}
 
       <div class="seg" role="group" aria-label={i18n.t('calibrations.probe.force.title')}>
-        <button class="btn" class:active={mode === 'live'} aria-pressed={mode === 'live'} onclick={() => (mode = 'live')}>
+        <button class="btn" class:active={mode === 'live'} aria-pressed={mode === 'live'}
+          use:clickAction={{ id: 'set-force-mode', params: () => ({ mode: 'live' }), run: () => { mode = 'live'; } }}>
           {i18n.t('calibrations.probe.force.live')}
         </button>
-        <button class="btn" class:active={mode === 'tap'} aria-pressed={mode === 'tap'} onclick={() => (mode = 'tap')}>
+        <button class="btn" class:active={mode === 'tap'} aria-pressed={mode === 'tap'}
+          use:clickAction={{ id: 'set-force-mode', params: () => ({ mode: 'tap' }), run: () => { mode = 'tap'; } }}>
           {i18n.t('calibrations.probe.force.tap')}
         </button>
       </div>
@@ -474,7 +483,9 @@
     <div class="toolbar">
       <label class="field">
         <span class="label">{i18n.t('calibrations.probe.force.filter')}</span>
-        <select class="select" value={filter} onchange={(e) => setFilter(parseFilterKind(e.currentTarget.value))}>
+        <select class="select" value={filter}
+          use:changeAction={{ id: 'set-force-filter', target: 'printer', eventParams: event => ({ value: (event.currentTarget as HTMLSelectElement).value }),
+            run: ctx => setFilter(parseFilterKind((ctx.params.value ?? ''))) }}>
           {#each FILTER_KINDS as k (k)}
             <option value={k}>{filterName(k)}</option>
           {/each}
@@ -492,16 +503,24 @@
             max={FILTER_MS_MAX}
             step="10"
             value={filterMs}
-            onchange={(e) => setFilterMs(e.currentTarget.valueAsNumber)}
+            use:changeAction={{ id: 'set-force-filter-ms', target: 'printer',
+              eventParams: event => ({ value: (event.currentTarget as HTMLInputElement).value }),
+              run: ctx => setFilterMs(Number((ctx.params.value ?? ''))) }}
           />
         </label>
         <label class="check">
-          <input type="checkbox" checked={showRaw} onchange={(e) => setShowRaw(e.currentTarget.checked)} />
+          <input type="checkbox" checked={showRaw}
+            use:changeAction={{ id: 'set-force-show-raw', target: 'printer',
+              eventParams: event => ({ value: String((event.currentTarget as HTMLInputElement).checked) }),
+              run: ctx => setShowRaw((ctx.params.value ?? '') === 'true') }} />
           <span>{i18n.t('calibrations.probe.force.showRaw')}</span>
         </label>
       {/if}
       <label class="check">
-        <input type="checkbox" checked={mains} onchange={(e) => setMains(e.currentTarget.checked)} />
+        <input type="checkbox" checked={mains}
+          use:changeAction={{ id: 'set-force-mains', target: 'printer',
+            eventParams: event => ({ value: String((event.currentTarget as HTMLInputElement).checked) }),
+            run: ctx => setMains((ctx.params.value ?? '') === 'true') }} />
         <span>{i18n.t('calibrations.probe.force.mains')}</span>
       </label>
       {#if mains}
@@ -509,7 +528,9 @@
           class="select end"
           aria-label={i18n.t('calibrations.probe.force.mainsHz')}
           value={mainsHz}
-          onchange={(e) => setMainsHz(parseMainsHz(Number(e.currentTarget.value)))}
+          use:changeAction={{ id: 'set-force-mains-hz', target: 'printer',
+            eventParams: event => ({ value: (event.currentTarget as HTMLSelectElement).value }),
+            run: ctx => setMainsHz(parseMainsHz(Number((ctx.params.value ?? '')))) }}
         >
           {#each MAINS_HZ as hz (hz)}
             <option value={hz}>{i18n.t('calibrations.probe.force.hz', { n: hz })}</option>
@@ -550,16 +571,18 @@
       {#if mode === 'live'}
         <div class="seg" role="group" aria-label={i18n.t('calibrations.probe.force.window')}>
           {#each WINDOWS as w (w)}
-            <button class="btn" class:active={seconds === w} aria-pressed={seconds === w} onclick={() => setSeconds(w)}>
+            <button class="btn" class:active={seconds === w} aria-pressed={seconds === w}
+              use:clickAction={{ id: 'set-force-window', target: 'printer', params: () => ({ seconds: String(w) }),
+                run: () => setSeconds(w) }}>
               {i18n.t('calibrations.probe.force.seconds', { n: w })}
             </button>
           {/each}
         </div>
-        <button class="btn" onclick={togglePause}>
+        <button class="btn" use:clickAction={{ id: 'toggle-force-pause', run: togglePause }}>
           {paused ? i18n.t('calibrations.probe.force.resume') : i18n.t('calibrations.probe.force.pause')}
         </button>
       {/if}
-      <button class="btn" onclick={clear}>{i18n.t('calibrations.probe.force.clear')}</button>
+      <button class="btn" use:clickAction={{ id: 'clear-force-trace', run: clear }}>{i18n.t('calibrations.probe.force.clear')}</button>
     </div>
   {/if}
 </section>

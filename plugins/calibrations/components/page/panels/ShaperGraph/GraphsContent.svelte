@@ -2,10 +2,12 @@
   import { usePluginApi } from '../../../../../../plugin-sdk/src/svelte/index';
   import { useCalibrations } from '../../../../data/use-calibrations.svelte.ts';
   import { gallerySorted, loadPreview } from '../../../../state/shaper-state.svelte.ts';
+  import { calibrationControls } from '../../../../actions.ts';
 
   const api = usePluginApi();
   const i18n = api.i18n;
   const store = useCalibrations(api);
+  const clickAction = calibrationControls(api).click;
 
   let items = $derived(gallerySorted(store.shaperState));
   // артефакты последнего прогона ЛЮБОЙ панели (shaper pipe / belts pipe)
@@ -28,7 +30,9 @@
           class="g-item"
           class:active={store.shaperState.selected === it.path}
           class:artifact={newSet.has(it.path)}
-          onclick={() => loadPreview(store.shaperState, api.moonrakerFor(api.printer.id), it.path)}
+          use:clickAction={{ id: 'select-shaper-graph', target: 'printer', titleKey: 'calibrations.shaper.gallery',
+            params: () => ({ path: it.path }), enabled: () => items.some(item => item.path === it.path),
+            run: ctx => loadPreview(store.shaperState, api.moonrakerFor(ctx.printerId!), it.path) }}
           title={fmtTime(it.modified)}
         >
           <span class="g-name">{it.path.split('/').pop()}</span>

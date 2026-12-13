@@ -14,13 +14,7 @@ import NotificationPageAction from '../shared/notification-actions/NotificationP
 import HeatersHealthSection from './components/fleet/HeatersHealthSection.svelte';
 
 export { guardCalibScript, guardCalibPrintStart } from './guards.ts';
-export {
-  hotkeyTabMesh, hotkeyTabProbe, hotkeyTabHeaters, hotkeyTabShaper,
-  hotkeyTabLeft, hotkeyTabRight,
-  hotkeyTestzUp, hotkeyTestzDown, hotkeyTestzUpFine, hotkeyTestzDownFine,
-  hotkeyProbeAccept, hotkeyProbeAbort,
-  hotkeyOpenCalibrations,
-} from './hotkeys.ts';
+export { openCalibrations, setupCalibrationsActions } from './actions.ts';
 
 export const pageIcons: Record<string, string> = {
   sliders: slidersIcon,

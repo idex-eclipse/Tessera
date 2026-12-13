@@ -13,11 +13,15 @@
 
   import KlipperNotReady from '../../../../shared/klippy-state/KlippyNotReady.svelte';
   import { useKlippyState } from '../../../../shared/klippy-state/use-klippy-state.svelte.ts';
+  import { calibrationControls } from '../../../actions.ts';
 
   const api = usePluginApi();
   const i18n = api.i18n;
   const store = useBedMesh(api);
   const klippy = useKlippyState(api);
+  const controls = calibrationControls(api);
+  const clickAction = controls.click;
+  const contextAction = controls.contextmenu;
 
   /** Минимальный размер клетки сектора в px (требование 3). */
   const MIN_CELL_PX = 50;
@@ -277,7 +281,7 @@
     lastGeom !== null && (lastGeom.nx > 1 || lastGeom.ny > 1) && zoomStack.length < MAX_ZOOM_DEPTH,
   );
 
-  function handleCanvasClick(e: MouseEvent): void {
+  function handleCanvasClick(clientX: number, clientY: number): void {
     const canvas = canvasEl;
     const g = lastGeom;
     if (!canvas || !g) return;
@@ -285,8 +289,8 @@
     if (zoomStack.length >= MAX_ZOOM_DEPTH) return;
 
     const rect = canvas.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
+    const x = clientX - rect.left;
+    const y = clientY - rect.top;
     if (x < g.ox || x > g.ox + g.bedW || y < g.oy || y > g.oy + g.bedH) return;
 
     const i = Math.min(g.nx - 1, Math.floor(((x - g.ox) / g.bedW) * g.nx));
@@ -307,8 +311,7 @@
   }
 
   /** ПКМ = шаг назад по zoom-стеку; контекстное меню браузера глушим. */
-  function handleContextMenu(e: MouseEvent): void {
-    e.preventDefault();
+  function handleContextMenu(): void {
     if (zoomStack.length > 0) {
       zoomStack = zoomStack.slice(0, -1);
     }
@@ -343,8 +346,11 @@
         bind:this={canvasEl}
         aria-label={i18n.t('bedMesh.widgetTitle')}
         title={i18n.t('bedMesh.widget.zoomHint')}
-        onclick={handleCanvasClick}
-        oncontextmenu={handleContextMenu}
+        use:clickAction={{ id: 'zoom-mesh-cell', enabled: () => zoomable,
+          eventParams: event => ({ x: String((event as MouseEvent).clientX), y: String((event as MouseEvent).clientY) }),
+          run: ctx => handleCanvasClick(Number(ctx.params.x), Number(ctx.params.y)) }}
+        use:contextAction={{ id: 'zoom-mesh-context-out', enabled: () => zoomStack.length > 0,
+          preventDefault: true, run: handleContextMenu }}
         class:clickable={zoomable}
       ></canvas>
     </div>
@@ -354,10 +360,10 @@
         {i18n.t('bedMesh.widget.zoomLevel')}: {zoomStack.length}
       </span>
       {#if zoomStack.length > 0}
-        <button class="zoom-btn" onclick={zoomOut} title={i18n.t('bedMesh.widget.zoomOut')}>
+        <button class="zoom-btn" use:clickAction={{ id: 'zoom-mesh-out', run: zoomOut }} title={i18n.t('bedMesh.widget.zoomOut')}>
           <span class="dir-arrow" aria-hidden="true">←</span> {i18n.t('bedMesh.widget.zoomOut')}
         </button>
-        <button class="zoom-btn" onclick={resetZoom} title={i18n.t('bedMesh.widget.resetZoom')}>
+        <button class="zoom-btn" use:clickAction={{ id: 'reset-mesh-zoom', run: resetZoom }} title={i18n.t('bedMesh.widget.resetZoom')}>
           {i18n.t('bedMesh.widget.resetZoom')}
         </button>
       {/if}

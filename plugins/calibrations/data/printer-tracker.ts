@@ -57,6 +57,8 @@ function track(api: PluginApi, printerId: string): void {
       }
       if (typeof delta?.manual_probe?.is_active === 'boolean') {
         state.manualProbeActive = delta.manual_probe.is_active;
+        // Global action hotkeys must become available only for an active probe session.
+        api.actions.invalidate();
       }
     },
     { immediate: true },

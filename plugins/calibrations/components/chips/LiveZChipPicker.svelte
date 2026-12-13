@@ -1,10 +1,17 @@
 <script lang="ts">
   import { usePluginApi } from '../../../../plugin-sdk/src/svelte/index';
   import PickerSection from '../../../shared/PickerAccordion.svelte'
+  import { calibrationControls } from '../../actions.ts';
   let { params = {} }: { params?: Record<string, string> } = $props();
 
   const api = usePluginApi();
   const i18n = api.i18n;
+  const controls = calibrationControls(api);
+  const clickAction = controls.click;
+  const bindTrigger = (node: HTMLButtonElement, toggle: () => void) => {
+    const mounted = controls.click(node, { id: 'toggle-chip-picker', run: toggle });
+    return () => mounted.destroy();
+  };
 
   let rootEl = $state<HTMLDivElement | null>(null);
 
@@ -40,9 +47,10 @@
     <p class="picker-empty">{i18n.t('chipPickers.empty')}</p>
   {:else}
     <div class="picker-accs">
-      <PickerSection title={i18n.t('calibrations.liveZ.chipSection')} count={items.length}>
+      <PickerSection title={i18n.t('calibrations.liveZ.chipSection')} count={items.length} {bindTrigger}>
         {#each items as it (it.id)}
-          <button class="picker-item" onclick={() => pick(it.id)}>
+          <button class="picker-item" use:clickAction={{ id: 'pick-livez-chip', params: () => ({ id: it.id }),
+            run: () => pick(it.id) }}>
             <span class="picker-name">{it.label}</span>
           </button>
         {/each}

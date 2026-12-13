@@ -126,7 +126,7 @@ export const ru = {
       zOffsetBltouch: 'bltouch z_offset',
       zOffsetEndstop: 'stepper_z position_endstop',
       accuracy: 'Точность зонда',
-      count: 'PROBE_COUNT',
+      count: 'SAMPLES',
       run: 'Запустить',
       running: 'Идёт прогон…',
       table: { 

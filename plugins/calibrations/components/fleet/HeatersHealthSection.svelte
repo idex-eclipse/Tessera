@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { useI18n } from '../../../../plugin-sdk/src/svelte/index';
+  import { usePluginApi } from '../../../../plugin-sdk/src/svelte/index';
   import { pageHash } from '../../../shared/page-nav';
+  import { calibrationControls } from '../../actions.ts';
   import {
     subscribeHeaterDeviationAlerts,
     type HeaterDeviationAlert,
@@ -14,7 +15,9 @@
     params?: Record<string, string>;
   } = $props();
 
-  const i18n = useI18n();
+  const api = usePluginApi();
+  const i18n = api.i18n;
+  const clickAction = calibrationControls(api).click;
   // The extension mount fixes its printer ID for the lifetime of this element.
   // svelte-ignore state_referenced_locally
   const printerId = (mpuParams ?? params)?.printerId ?? '';
@@ -37,10 +40,10 @@
   });
 
   /** Routes to this printer's Heaters tab; the host closes fleet mode on navigation. */
-  function openHeater(alert: HeaterDeviationAlert): void {
-    if (!printerId) return;
+  function openHeater(printer: string, alert: HeaterDeviationAlert): void {
+    if (!printer) return;
     globalThis.location.hash =
-      `${pageHash(printerId, 'calibrations')}?section=heaters&heater=${encodeURIComponent(alert.heaterId)}`;
+      `${pageHash(printer, 'calibrations')}?section=heaters&heater=${encodeURIComponent(alert.heaterId)}`;
   }
 </script>
 
@@ -51,7 +54,11 @@
     <ul>
       {#each own as alert (alert.heaterId)}
         <li>
-          <button type="button" class="row" onclick={() => openHeater(alert)}>
+          <button type="button" class="row"
+            use:clickAction={{ id: 'open-heater', target: 'printer', titleKey: 'calibrations.section.heaters',
+              params: () => ({ heater: alert.heaterId }),
+              enabled: ctx => ctx.printerId === printerId && own.some(item => item.heaterId === (ctx.params.heater ?? '')),
+              run: ctx => openHeater(ctx.printerId ?? '', alert) }}>
             <bdi class="name" title={alert.heaterId}>{alert.displayName}</bdi>
             <span class="deviation" dir="ltr">
               {i18n.t('calibrations.fleet.deviationRow', {

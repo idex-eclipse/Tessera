@@ -5,6 +5,7 @@
 
   import { useBedMesh } from '../../data/use-bed-mesh.svelte.ts';
   import { gcode, runGcode } from '../../lib/commands.ts';
+  import { calibrationControls } from '../../actions.ts';
 
   import { useKlippyState } from '../../../shared/klippy-state/use-klippy-state.svelte.ts';
 
@@ -12,6 +13,7 @@
   const i18n = api.i18n;
   const store = useBedMesh(api);
   const klippy = useKlippyState(api); 
+  const clickAction = calibrationControls(api).click;
 
   let busy = $state(false);
 
@@ -22,12 +24,12 @@
     store.closeScrewsOverlay();
   }
 
-  async function recalc(): Promise<void> {
+  async function recalc(printerId: string): Promise<void> {
     if (busy) return;
     busy = true;
     try {
-      await runGcode(api.moonrakerFor(api.printer.id), gcode.screwsTiltCalculate);
-      await store.refresh();
+      await runGcode(api.moonrakerFor(printerId), gcode.screwsTiltCalculate);
+      if (api.printer.id === printerId) await store.refresh();
     } catch (e) {
       console.error('[bed-mesh] screws recalc failed', e);
     } finally {
@@ -39,7 +41,7 @@
 {#if open}
   <ExtensionPoint point="overlay-screws-tilt">
   {#snippet original()}
-  <div class="overlay-backdrop" onclick={close} role="presentation"></div>
+  <div class="overlay-backdrop" use:clickAction={{ id: 'close-screws-backdrop', run: close }} role="presentation"></div>
 
   <div
     class="overlay-panel"
@@ -49,7 +51,7 @@
   >
     <header class="overlay-header">
       <span class="overlay-title">{i18n.t('bedMesh.screws.title')}</span>
-      <button class="icon-btn" onclick={close} title={i18n.t('bedMesh.screws.close')}>
+      <button class="icon-btn" use:clickAction={{ id: 'close-screws-header', run: close }} title={i18n.t('bedMesh.screws.close')}>
         <Icon name="x" size={14} />
       </button>
     </header>
@@ -109,11 +111,13 @@
     </div>
 
     <footer class="overlay-footer">
-      <button class="btn" disabled={busy} onclick={recalc}>
+      <button class="btn" disabled={busy}
+        use:clickAction={{ id: 'recalculate-screws', target: 'printer', titleKey: 'bedMesh.screws.recalculate',
+          enabled: () => !busy && open, run: ctx => recalc(ctx.printerId!) }}>
         <Icon name="refresh" size={14} />
         {i18n.t('bedMesh.screws.recalculate')}
       </button>
-      <button class="btn" onclick={close}>{i18n.t('bedMesh.screws.close')}</button>
+      <button class="btn" use:clickAction={{ id: 'close-screws-footer', run: close }}>{i18n.t('bedMesh.screws.close')}</button>
     </footer>
   </div>
   {/snippet}

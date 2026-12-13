@@ -2,12 +2,16 @@
   import { usePluginApi } from '../../../../../../plugin-sdk/src/svelte/index';
   import { useCalibrations } from '../../../../data/use-calibrations.svelte.ts';
   import { refreshGallery } from '../../../../state/shaper-state.svelte.ts';
+  import { calibrationControls } from '../../../../actions.ts';
   import { watchSettings } from '../../../../../shared/settings/watch-settings';
   import Icon from '../../../../../shared/icons/Icon.svelte';
 
   const api = usePluginApi();
   const i18n = api.i18n;
   const store = useCalibrations(api);
+  const controls = calibrationControls(api);
+  const clickAction = controls.click;
+  const changeAction = controls.change;
 
   // The legacy single-axis toolbar cannot edit both graph commands at once.
   let activeAxis = $derived(store.shaperState.axis === 'XY' ? 'X' : store.shaperState.axis);
@@ -35,8 +39,7 @@
     api.settingsFor(api.printer.id).set(store.shaperState.axis === 'X' ? 'shaperCmdX' : 'shaperCmdY', v);
   }
 
-  function toggleBelts(e: Event): void {
-    const on = (e.currentTarget as HTMLInputElement).checked;
+  function toggleBelts(on: boolean): void {
     store.shaperState.beltsEnabled = on;
     api.settingsFor(api.printer.id).set('beltsEnabled', on);
   }
@@ -45,7 +48,10 @@
 <div class="toolbar">
   <label class="cmd-select">
     <span class="lbl">{i18n.t('calibrations.shaper.shellCmd')} {store.shaperState.axis}</span>
-    <select class="select" value={store.shaperState.cmd[activeAxis]} onchange={(e) => setCmd(e.currentTarget.value)} disabled={store.shaperState.axis === 'XY'}>
+    <select class="select" value={store.shaperState.cmd[activeAxis]} disabled={store.shaperState.axis === 'XY'}
+      use:changeAction={{ id: 'set-legacy-shaper-command', target: 'printer',
+        eventParams: event => ({ value: (event.currentTarget as HTMLSelectElement).value }),
+        run: ctx => setCmd((ctx.params.value ?? '')) }}>
       {#if !store.state.shellCommands.includes(store.shaperState.cmd[activeAxis])}
         <option value={store.shaperState.cmd[activeAxis]}>{store.shaperState.cmd[activeAxis]}</option>
       {/if}
@@ -55,14 +61,19 @@
     </select>
   </label>
 
-  <button class="icon-btn" onclick={() => void refreshGallery(store.shaperState, api.moonrakerFor(api.printer.id))} title={i18n.t('calibrations.shaper.refreshGallery')}>
+  <button class="icon-btn" title={i18n.t('calibrations.shaper.refreshGallery')}
+    use:clickAction={{ id: 'refresh-shaper-gallery', target: 'printer', titleKey: 'calibrations.shaper.refreshGallery',
+      run: ctx => refreshGallery(store.shaperState, api.moonrakerFor(ctx.printerId!)) }}>
     <Icon name="refresh" size={14} />
   </button>
 
   <span class="spacer"></span>
 
   <label class="switch" title={i18n.t('calibrations.belts.enableHint')}>
-    <input type="checkbox" checked={store.shaperState.beltsEnabled} onchange={toggleBelts} />
+    <input type="checkbox" checked={store.shaperState.beltsEnabled}
+      use:changeAction={{ id: 'toggle-legacy-belts', target: 'printer',
+        eventParams: event => ({ value: String((event.currentTarget as HTMLInputElement).checked) }),
+        run: ctx => toggleBelts((ctx.params.value ?? '') === 'true') }} />
     <span>{i18n.t('calibrations.belts.short')}</span>
   </label>
 </div>

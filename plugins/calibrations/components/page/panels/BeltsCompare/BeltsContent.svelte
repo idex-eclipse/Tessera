@@ -3,6 +3,7 @@
   import { usePluginApi } from '../../../../../../plugin-sdk/src/svelte/index';
   import { useCalibrations } from '../../../../data/use-calibrations.svelte.ts';
   import { beltRunLines, runGcodeLines } from '../../../../lib/commands.ts';
+  import { calibrationControls } from '../../../../actions.ts';
   import {
     refreshGallery, takeBaseline, diffArtifacts,
   } from '../../../../state/shaper-state.svelte.ts';
@@ -11,6 +12,7 @@
   const api = usePluginApi();
   const i18n = api.i18n;
   const store = useCalibrations(api);
+  const clickAction = calibrationControls(api).click;
 
   const DEFAULT_BELTS_CMD = 'generate_belts_graph';
 
@@ -52,10 +54,10 @@
     }
   });
 
-  async function run(): Promise<void> {
+  async function run(printerId: string, signal: AbortSignal): Promise<void> {
     if (store.shaperState.busy !== '' || isPrinting || notHomed || effective === 'none') return;
     // Pin every sequential calibration request to the printer that started this run.
-    const handle = api.moonrakerFor(api.printer.id);
+    const handle = api.moonrakerFor(printerId);
     const commands = [...lines];
     const withGraph = selected === 'pipe';
     store.shaperState.busy = withGraph ? 'beltsPipe' : 'belts';
@@ -63,8 +65,8 @@
     store.shaperState.beltArtifacts = [];
     if (withGraph) takeBaseline(store.shaperState);
     try {
-      await runGcodeLines(handle, commands);
-      if (withGraph) {
+      await runGcodeLines(handle, commands, signal);
+      if (!signal.aborted && withGraph && api.printer.id === printerId) {
         await refreshGallery(store.shaperState, handle);
         store.shaperState.beltArtifacts = diffArtifacts(store.shaperState);
       }
@@ -90,7 +92,8 @@
         class="sel-btn"
         class:active={selected === 'tests'}
         disabled={store.shaperState.busy !== ''}
-        onclick={() => (selected = 'tests')}
+        use:clickAction={{ id: 'select-belts-run', params: () => ({ mode: 'tests' }),
+          run: () => { selected = 'tests'; } }}
       >
         {i18n.t('calibrations.belts.run')}
       </button>
@@ -98,7 +101,8 @@
         class="sel-btn"
         class:active={selected === 'pipe'}
         disabled={store.shaperState.busy !== ''}
-        onclick={() => (selected = 'pipe')}
+        use:clickAction={{ id: 'select-belts-run', params: () => ({ mode: 'pipe' }),
+          run: () => { selected = 'pipe'; } }}
       >
         {i18n.t('calibrations.belts.runGraph')}
       </button>
@@ -113,7 +117,9 @@
         <button
           class="btn primary"
           disabled={store.shaperState.busy !== '' || isPrinting || notHomed}
-          onclick={run}
+          use:clickAction={{ id: 'run-belts', target: 'printer', titleKey: 'calibrations.belts.run',
+            enabled: () => store.shaperState.busy === '' && !isPrinting && !notHomed,
+            run: (ctx, signal) => run(ctx.printerId!, signal) }}
         >
           {#if store.shaperState.busy !== ''}
             <Loader size="sm" inline text="" /> {i18n.t('calibrations.running')}

@@ -4,6 +4,7 @@
   import { useCalibrations } from '../../../data/use-calibrations.svelte.ts';
   import { useKlippyState } from '../../../../shared/klippy-state/use-klippy-state.svelte.ts';
   import KlipperNotReady from '../../../../shared/klippy-state/KlippyNotReady.svelte';
+  import { calibrationControls } from '../../../actions.ts';
 
   import ProbeContent from '../../page/panels/Probe/ProbeContent.svelte';
 
@@ -15,6 +16,7 @@
   const i18n = api.i18n;
   const store = useCalibrations(api);
   const klippy = useKlippyState(api);
+  const clickAction = calibrationControls(api).click;
 
   type BuiltinTab = 'probe' | 'livez' | 'pid';
   /** Встроенная вкладка или ref вкладки дополнения (точка widget-tabs). */
@@ -57,7 +59,8 @@
     <div class="tabrow">
       <div class="tabs" role="tablist">
         {#each tabs as t (t.id)}
-          <button class="tab" class:active={tab === t.id} role="tab" aria-selected={tab === t.id} onclick={() => (tab = t.id)}>
+          <button class="tab" class:active={tab === t.id} role="tab" aria-selected={tab === t.id}
+            use:clickAction={{ id: 'select-widget-tab', params: () => ({ tab: t.id }), run: () => { tab = t.id; } }}>
             {t.label}
           </button>
         {/each}

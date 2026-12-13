@@ -122,7 +122,7 @@ export const en = {
       zOffsetBltouch: 'bltouch z_offset',
       zOffsetEndstop: 'stepper_z position_endstop',
       accuracy: 'Probe accuracy',
-      count: 'PROBE_COUNT',
+      count: 'SAMPLES',
       run: 'Run',
       running: 'Running…',
       table: { max: 'Max', min: 'Min', range: 'Range', avg: 'Average', median: 'Median', stddev: 'Std dev' },

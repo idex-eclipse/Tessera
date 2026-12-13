@@ -3,7 +3,10 @@ import { definePlugin } from '../../plugin-sdk/src/define-plugin';
 export const calibrationsManifest = definePlugin({
   id: '@core/calibrations',
   name: 'Calibrations',
-  version: '4.2.0',
+  version: '5.0.0',
+  pluginApi: '1.3',
+  setupActions: 'setupCalibrationsActions',
+  actions: [{ id: 'open-calibrations', titleKey: 'calibrations.hotkeys.open', target: 'printer', handler: 'openCalibrations' }],
   entry: '/plugins/calibrations/index.js',
   // This version of System owns the Fleet Health extension contract used below.
   dependencies: { '@core/system': '5.3.0' },
@@ -82,24 +85,24 @@ export const calibrationsManifest = definePlugin({
   ],
 
   hotkeys: [
-    // открыть страницу плагина с любой страницы
-    { id: 'open-calibrations', scope: 'global', keys: 'Shift+A', handler: 'hotkeyOpenCalibrations', titleKey: 'calibrations.hotkeys.open' },
-    // страница калибровок: вкладки
-    { id: 'tab-mesh', scope: 'plugin', keys: 'Alt+1', handler: 'hotkeyTabMesh', titleKey: 'calibrations.hotkeys.tabMesh' },
-    { id: 'tab-probe', scope: 'plugin', keys: 'Alt+2', handler: 'hotkeyTabProbe', titleKey: 'calibrations.hotkeys.tabProbe' },
-    { id: 'tab-heaters', scope: 'plugin', keys: 'Alt+3', handler: 'hotkeyTabHeaters', titleKey: 'calibrations.hotkeys.tabHeaters' },
-    { id: 'tab-shaper', scope: 'plugin', keys: 'Alt+4', handler: 'hotkeyTabShaper', titleKey: 'calibrations.hotkeys.tabShaper' },
+    // The page shortcut is available from every host surface.
+    { id: 'open-calibrations', scope: 'global', keys: 'Shift+A', action: 'open-calibrations', titleKey: 'calibrations.hotkeys.open' },
+    // Tab shortcuts address the currently mounted Calibrations page.
+    { id: 'tab-mesh', scope: 'plugin', keys: 'Alt+1', action: 'tab-mesh', titleKey: 'calibrations.hotkeys.tabMesh' },
+    { id: 'tab-probe', scope: 'plugin', keys: 'Alt+2', action: 'tab-probe', titleKey: 'calibrations.hotkeys.tabProbe' },
+    { id: 'tab-heaters', scope: 'plugin', keys: 'Alt+3', action: 'tab-heaters', titleKey: 'calibrations.hotkeys.tabHeaters' },
+    { id: 'tab-shaper', scope: 'plugin', keys: 'Alt+4', action: 'tab-shaper', titleKey: 'calibrations.hotkeys.tabShaper' },
     // Arrow shortcuts follow only rendered tabs and reverse their logical step in RTL.
-    { id: 'tab-left', scope: 'plugin', keys: 'Alt+ArrowLeft', handler: 'hotkeyTabLeft', titleKey: 'calibrations.hotkeys.tabLeft' },
-    { id: 'tab-right', scope: 'plugin', keys: 'Alt+ArrowRight', handler: 'hotkeyTabRight', titleKey: 'calibrations.hotkeys.tabRight' },
+    { id: 'tab-left', scope: 'plugin', keys: 'Alt+ArrowLeft', action: 'tab-left', titleKey: 'calibrations.hotkeys.tabLeft' },
+    { id: 'tab-right', scope: 'plugin', keys: 'Alt+ArrowRight', action: 'tab-right', titleKey: 'calibrations.hotkeys.tabRight' },
 
-    // ручное зондирование (оверлей TEST_Z виден на любой странице → global)
-    { id: 'testz-up', scope: 'global', keys: 'Alt+ArrowUp', handler: 'hotkeyTestzUp', titleKey: 'calibrations.hotkeys.testzUp' },
-    { id: 'testz-down', scope: 'global', keys: 'Alt+ArrowDown', handler: 'hotkeyTestzDown', titleKey: 'calibrations.hotkeys.testzDown' },
-    { id: 'testz-up-fine', scope: 'global', keys: 'Alt+Shift+ArrowUp', handler: 'hotkeyTestzUpFine', titleKey: 'calibrations.hotkeys.testzUpFine' },
-    { id: 'testz-down-fine', scope: 'global', keys: 'Alt+Shift+ArrowDown', handler: 'hotkeyTestzDownFine', titleKey: 'calibrations.hotkeys.testzDownFine' },
-    { id: 'probe-accept', scope: 'global', keys: 'Alt+Enter', handler: 'hotkeyProbeAccept', titleKey: 'calibrations.hotkeys.probeAccept' },
-    { id: 'probe-abort', scope: 'global', keys: 'Alt+Backspace', handler: 'hotkeyProbeAbort', titleKey: 'calibrations.hotkeys.probeAbort' },
+    // Manual probing is global because the TEST_Z overlay can appear on any page.
+    { id: 'testz-up', scope: 'global', keys: 'Alt+ArrowUp', action: 'testz-up', titleKey: 'calibrations.hotkeys.testzUp' },
+    { id: 'testz-down', scope: 'global', keys: 'Alt+ArrowDown', action: 'testz-down', titleKey: 'calibrations.hotkeys.testzDown' },
+    { id: 'testz-up-fine', scope: 'global', keys: 'Alt+Shift+ArrowUp', action: 'testz-up-fine', titleKey: 'calibrations.hotkeys.testzUpFine' },
+    { id: 'testz-down-fine', scope: 'global', keys: 'Alt+Shift+ArrowDown', action: 'testz-down-fine', titleKey: 'calibrations.hotkeys.testzDownFine' },
+    { id: 'probe-accept', scope: 'global', keys: 'Alt+Enter', action: 'probe-accept', titleKey: 'calibrations.hotkeys.probeAccept' },
+    { id: 'probe-abort', scope: 'global', keys: 'Alt+Backspace', action: 'probe-abort', titleKey: 'calibrations.hotkeys.probeAbort' },
   ],
 
   // Дополнения (внешние плагины) встраиваются вкладками, панелями, телами виджетов и оверлеями.

@@ -5,8 +5,7 @@
   import { normalizeConsoleLines } from '../../lib/parse.ts';
   import KlipperNotReady from '../../../shared/klippy-state/KlippyNotReady.svelte';
   import { useKlippyState } from '../../../shared/klippy-state/use-klippy-state.svelte.ts';
-  import HeaderHelp from '../../../shared/header-help/HeaderHelp.svelte';
-  import { pageUi } from '../../state/page-ui-state.svelte.ts';
+  import { calibrationControls, visualTabStep } from '../../actions.ts';
 
   import ShaperContent from './panels/Shaper/ShaperContent.svelte';
   import ProbeContent from './panels/Probe/ProbeContent.svelte';
@@ -24,6 +23,9 @@
   const i18n = api.i18n;
   const store = useCalibrations(api);
   const klippy = useKlippyState(api);
+  const controls = calibrationControls(api);
+  const clickAction = controls.click;
+  const contextAction = controls.contextmenu;
 
   type BuiltinTab = 'mesh' | 'probe' | 'shaper' | 'heaters';
   /** Встроенная вкладка или ref вкладки дополнения (точка tabs). */
@@ -42,12 +44,6 @@
     void extVersion;
     return api.extensions.resolve('shaper').options.length > 0;
   });
-
-  function onTabContextMenu(e: MouseEvent, id: Tab): void {
-    if (id !== 'shaper' || !shaperAlternatives || e.defaultPrevented) return;
-    e.preventDefault();
-    api.extensions.openChooser('shaper', e.currentTarget as HTMLElement);
-  }
 
   // Seed галереи на уровне страницы: гейт shaper-таба зависит от png.
   // Инвалидация по filelist-событиям. Session-log shaper/belts — live через
@@ -106,10 +102,14 @@
     ...extTabs.map((t) => ({ id: t.ref, label: t.title })),
   ]);
 
-  // Keep hotkey navigation aligned with the rendered order and available printer features.
-  $effect(() => {
-    pageUi.activeTab = tab;
-    pageUi.tabOrder = tabs.map((t) => t.id);
+  // The keyboard controller reads the same live list as the rendered tabs, including extensions.
+  const bindLeft = (element: HTMLElement) => controls.bind(element, {
+    id: 'tab-left', enabled: () => tabs.length > 1,
+    run: () => { tab = visualTabStep('left', tabs.map(t => t.id), tab) ?? tab; },
+  });
+  const bindRight = (element: HTMLElement) => controls.bind(element, {
+    id: 'tab-right', enabled: () => tabs.length > 1,
+    run: () => { tab = visualTabStep('right', tabs.map(t => t.id), tab) ?? tab; },
   });
 
   // deep-link ?section=…; belts уводит в shaper-таб; вкладка дополнения — ?section=<plugin>/<id>
@@ -124,14 +124,7 @@
     if (!tabs.some((t) => t.id === tab)) tab = tabs[0]?.id ?? 'shaper';
   });
 
-  // Запрос вкладки от hotkeys (Alt+1…4). Недоступная вкладка игнорируется.
-  $effect(() => {
-    void pageUi.seq;
-    const requested = pageUi.requestedTab;
-    if (!requested) return;
-    pageUi.requestedTab = null;
-    if (tabs.some((t) => t.id === requested)) tab = requested;
-  });
+  $effect(() => { void tabs; void tab; api.actions.invalidate(); });
 
   let helpTitle = $derived.by(() => {
     if (tab === 'probe') return i18n.t('calibrations.section.probe');
@@ -146,7 +139,7 @@
 {:else if tabs.length === 0}
   <div class="card"><p class="empty">{i18n.t('calibrations.empty')}</p></div>
 {:else}
-  <div class="card">
+  <div class="card" use:bindLeft use:bindRight>
     <div class="tabrow">
       <div class="tabs" role="tablist">
         {#each tabs as t (t.id)}
@@ -155,8 +148,13 @@
             class:active={tab === t.id}
             role="tab"
             aria-selected={tab === t.id}
-            onclick={() => (tab = t.id)}
-            oncontextmenu={(e) => onTabContextMenu(e, t.id)}
+            use:clickAction={{ id: ['mesh', 'probe', 'heaters', 'shaper'].includes(t.id) ? `tab-${t.id}` : 'select-page-tab',
+              titleKey: 'calibrations.pageTitle',
+              params: ['mesh', 'probe', 'heaters', 'shaper'].includes(t.id) ? undefined : () => ({ tab: t.id }),
+              run: () => { tab = t.id; } }}
+            use:contextAction={{ id: 'open-shaper-chooser', enabled: () => t.id === 'shaper' && shaperAlternatives,
+              preventDefault: t.id === 'shaper' && shaperAlternatives,
+              params: () => ({ tab: t.id }), run: (_ctx, _signal, element) => api.extensions.openChooser('shaper', element as HTMLElement) }}
           >
             {t.label}
           </button>

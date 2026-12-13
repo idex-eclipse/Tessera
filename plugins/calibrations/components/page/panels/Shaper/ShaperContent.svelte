@@ -5,6 +5,7 @@
   import '../../../../../shared/responsive/card-table.css';
   import { useCalibrations } from '../../../../data/use-calibrations.svelte.ts';
   import { gcode, runGcode, runGcodeLines, shaperRunLines } from '../../../../lib/commands.ts';
+  import { calibrationControls } from '../../../../actions.ts';
   import {
     resetShaperState,
     refreshGallery,
@@ -25,6 +26,18 @@
   const api = usePluginApi();
   const i18n = api.i18n;
   const store = useCalibrations(api);
+  const controls = calibrationControls(api);
+  const clickAction = controls.click;
+  const changeAction = controls.change;
+  const inputAction = controls.input;
+  let rootEl = $state<HTMLDivElement | null>(null);
+  const helpTrigger = (id: string) => (node: HTMLButtonElement, toggle: () => void) => {
+    const mounted = controls.click(node, { id, run: toggle });
+    return () => mounted.destroy();
+  };
+  const helpShaper = helpTrigger('toggle-shaper-help');
+  const helpBelts = helpTrigger('toggle-belts-help');
+  const helpGraphs = helpTrigger('toggle-graphs-help');
 
   const DEFAULT_CMD: Record<'X' | 'Y', string> = {
     X: 'generate_x_shaper_graph',
@@ -165,17 +178,17 @@
     store.shaperState.lastArtifacts = [];
   }
 
-  async function run(): Promise<void> {
+  async function run(printerId: string, signal: AbortSignal): Promise<void> {
     if (store.shaperState.busy !== '' || isPrinting || notHomed) return;
 
     // Capture commands and printer before awaiting so the run stays on its starting printer.
     const commands = [...lines];
-    const handle = api.moonrakerFor(api.printer.id);
+    const handle = api.moonrakerFor(printerId);
     beginRun(selected);
     if (selected === 'pipe') takeBaseline(store.shaperState);
     try {
-      await runGcodeLines(handle, commands);
-      if (selected === 'pipe') {
+      await runGcodeLines(handle, commands, signal);
+      if (!signal.aborted && selected === 'pipe' && api.printer.id === printerId) {
         await refreshGallery(store.shaperState, handle);
         store.shaperState.lastArtifacts = diffArtifacts(store.shaperState);
       }
@@ -187,14 +200,14 @@
     }
   }
 
-  async function applyRecommended(): Promise<void> {
+  async function applyRecommended(printerId: string): Promise<void> {
     const rec = store.shaperState.recommended;
     // A combined run has two recommendations; the shared summary cannot identify both.
     if (!rec || store.shaperState.busy !== '' || store.shaperState.axis === 'XY') return;
     store.shaperState.busy = 'apply';
     try {
       await runGcode(
-        api.moonrakerFor(api.printer.id),
+        api.moonrakerFor(printerId),
         gcode.setInputShaper({
           [`SHAPER_TYPE_${store.shaperState.axis}`]: rec.name,
           [`SHAPER_FREQ_${store.shaperState.axis}`]: rec.freq,
@@ -208,9 +221,9 @@
   }
 
   /** Home all axes before resonance measurements, as in the Shake&Tune panel. */
-  async function park(): Promise<void> {
+  async function park(printerId: string): Promise<void> {
     if (store.shaperState.busy !== '' || isPrinting) return;
-    const handle = api.moonrakerFor(api.printer.id);
+    const handle = api.moonrakerFor(printerId);
     store.shaperState.busy = 'park';
     try {
       await runGcode(handle, 'G28');
@@ -221,18 +234,24 @@
     }
   }
 
-  function confirmSave(): void {
+  async function confirmSave(printerId: string): Promise<void> {
     saveOpen = false;
     store.shaperState.busy = 'save';
-    runGcode(api.moonrakerFor(api.printer.id), gcode.saveConfig())
-      .catch((e) => console.error('[calibrations] SAVE_CONFIG failed:', e))
-      .finally(() => {
-        store.shaperState.busy = '';
-      });
+    try { await runGcode(api.moonrakerFor(printerId), gcode.saveConfig()); }
+    finally { store.shaperState.busy = ''; }
   }
+  const bindConfirm = (element: HTMLElement) => controls.bind(element, {
+    id: 'confirm-save-config', target: 'printer', titleKey: 'calibrations.saveConfig',
+    enabled: () => saveOpen && store.shaperState.busy === '' && !isPrinting,
+    run: ctx => confirmSave(ctx.printerId!),
+  });
+  const bindClose = (element: HTMLElement) => controls.bind(element, {
+    id: 'close-save-config', run: () => { saveOpen = false; },
+  });
+  function invoke(id: string): void { if (rootEl) void api.actions.view(rootEl).invoke(id); }
 </script>
 
-<div class="stack">
+<div class="stack" bind:this={rootEl} use:bindConfirm use:bindClose>
   <!-- ============ Панель Shapers ============ -->
   <ExtensionPoint point="panel-shaper">
   {#snippet original()}
@@ -243,7 +262,8 @@
         <div class="menu-wrap" data-menu="shaper">
           <button
             class="icon-btn"
-            onclick={(e) => { e.stopPropagation(); shaperMenuOpen = !shaperMenuOpen; }}
+            use:clickAction={{ id: 'toggle-shaper-settings', stopPropagation: true,
+              run: () => { shaperMenuOpen = !shaperMenuOpen; } }}
             title={i18n.t('calibrations.shaper.settings')}
             aria-label={i18n.t('calibrations.shaper.settings')}
           >
@@ -256,7 +276,9 @@
                 <select
                   class="select"
                   value={store.shaperState.cmd.X}
-                  onchange={(e) => setCmd('X', e.currentTarget.value)}
+                  use:changeAction={{ id: 'set-shaper-command-x', target: 'printer',
+                    eventParams: event => ({ value: (event.currentTarget as HTMLSelectElement).value }),
+                    run: ctx => setCmd('X', (ctx.params.value ?? '')) }}
                 >
                   {#if !store.state.shellCommands.includes(store.shaperState.cmd.X)}
                     <option value={store.shaperState.cmd.X}>{store.shaperState.cmd.X}</option>
@@ -272,7 +294,9 @@
                 <select
                   class="select"
                   value={store.shaperState.cmd.Y}
-                  onchange={(e) => setCmd('Y', e.currentTarget.value)}
+                  use:changeAction={{ id: 'set-shaper-command-y', target: 'printer',
+                    eventParams: event => ({ value: (event.currentTarget as HTMLSelectElement).value }),
+                    run: ctx => setCmd('Y', (ctx.params.value ?? '')) }}
                 >
                   {#if !store.state.shellCommands.includes(store.shaperState.cmd.Y)}
                     <option value={store.shaperState.cmd.Y}>{store.shaperState.cmd.Y}</option>
@@ -289,7 +313,9 @@
                 <input
                   type="checkbox"
                   checked={store.shaperState.beltsForceShow}
-                  onchange={(e) => setBeltsForceShow(e.currentTarget.checked)}
+                  use:changeAction={{ id: 'set-belts-force-show', target: 'printer',
+                    eventParams: event => ({ value: String((event.currentTarget as HTMLInputElement).checked) }),
+                    run: ctx => setBeltsForceShow((ctx.params.value ?? '') === 'true') }}
                 />
                 <span>{i18n.t('calibrations.belts.forceShow')}</span>
               </label>
@@ -297,7 +323,7 @@
           {/if}
         </div>
 
-        <HeaderHelp title={i18n.t('calibrations.section.shaper')}>
+        <HeaderHelp title={i18n.t('calibrations.section.shaper')} bindTrigger={helpShaper}>
           <ShaperHelp />
         </HeaderHelp>
       </div>
@@ -308,7 +334,10 @@
       <div class="row controls">
         <label class="field">
           <span class="label">{i18n.t('calibrations.shaper.axis')}</span>
-          <select class="select" bind:value={store.shaperState.axis} disabled={store.shaperState.busy !== ''}>
+          <select class="select" value={store.shaperState.axis} disabled={store.shaperState.busy !== ''}
+            use:changeAction={{ id: 'set-shaper-axis', eventParams: event => ({ value: (event.currentTarget as HTMLSelectElement).value }),
+              run: ctx => { const value = ctx.params.value;
+                if (value === 'X' || value === 'Y' || value === 'XY') store.shaperState.axis = value; } }}>
             <option value="X">X</option>
             <option value="Y">Y</option>
             <option value="XY">X + Y</option>
@@ -316,15 +345,21 @@
         </label>
         <label class="field">
           <span class="label">{i18n.t('calibrations.shaper.freqStart')}</span>
-          <input class="input" type="number" step="0.1" placeholder="5" bind:value={store.shaperState.freqStart} disabled={store.shaperState.busy !== ''} />
+          <input class="input" type="number" step="0.1" placeholder="5" value={store.shaperState.freqStart} disabled={store.shaperState.busy !== ''}
+            use:inputAction={{ id: 'set-shaper-freq-start', eventParams: event => ({ value: (event.currentTarget as HTMLInputElement).value }),
+              run: ctx => { store.shaperState.freqStart = (ctx.params.value ?? ''); } }} />
         </label>
         <label class="field">
           <span class="label">{i18n.t('calibrations.shaper.freqEnd')}</span>
-          <input class="input" type="number" step="0.1" placeholder="133.3" bind:value={store.shaperState.freqEnd} disabled={store.shaperState.busy !== ''} />
+          <input class="input" type="number" step="0.1" placeholder="133.3" value={store.shaperState.freqEnd} disabled={store.shaperState.busy !== ''}
+            use:inputAction={{ id: 'set-shaper-freq-end', eventParams: event => ({ value: (event.currentTarget as HTMLInputElement).value }),
+              run: ctx => { store.shaperState.freqEnd = (ctx.params.value ?? ''); } }} />
         </label>
         <label class="field">
           <span class="label">{i18n.t('calibrations.shaper.hzPerSec')}</span>
-          <input class="input" type="number" step="0.1" placeholder="1" bind:value={store.shaperState.hzPerSec} disabled={store.shaperState.busy !== ''} />
+          <input class="input" type="number" step="0.1" placeholder="1" value={store.shaperState.hzPerSec} disabled={store.shaperState.busy !== ''}
+            use:inputAction={{ id: 'set-shaper-hz-per-sec', eventParams: event => ({ value: (event.currentTarget as HTMLInputElement).value }),
+              run: ctx => { store.shaperState.hzPerSec = (ctx.params.value ?? ''); } }} />
         </label>
       </div>
 
@@ -334,13 +369,16 @@
 
       <!-- селектор действия -->
       <div class="sel-row">
-        <button class="sel-btn" class:active={selected === 'test'} disabled={store.shaperState.busy !== ''} onclick={() => (selected = 'test')}>
+        <button class="sel-btn" class:active={selected === 'test'} disabled={store.shaperState.busy !== ''}
+          use:clickAction={{ id: 'select-shaper-run', params: () => ({ mode: 'test' }), run: () => { selected = 'test'; } }}>
           {i18n.t('calibrations.shaper.test')}
         </button>
-        <button class="sel-btn" class:active={selected === 'calib'} disabled={store.shaperState.busy !== ''} onclick={() => (selected = 'calib')}>
+        <button class="sel-btn" class:active={selected === 'calib'} disabled={store.shaperState.busy !== ''}
+          use:clickAction={{ id: 'select-shaper-run', params: () => ({ mode: 'calib' }), run: () => { selected = 'calib'; } }}>
           {i18n.t('calibrations.shaper.calibrate')}
         </button>
-        <button class="sel-btn" class:active={selected === 'pipe'} disabled={store.shaperState.busy !== ''} onclick={() => (selected = 'pipe')}>
+        <button class="sel-btn" class:active={selected === 'pipe'} disabled={store.shaperState.busy !== ''}
+          use:clickAction={{ id: 'select-shaper-run', params: () => ({ mode: 'pipe' }), run: () => { selected = 'pipe'; } }}>
           {i18n.t('calibrations.shaper.testAndGraph')}
         </button>
       </div>
@@ -355,10 +393,15 @@
           {/if}
         </code>
         <div class="btn-row">
-          <button class="btn" disabled={store.shaperState.busy !== '' || isPrinting} onclick={park}>
+          <button class="btn" disabled={store.shaperState.busy !== '' || isPrinting}
+            use:clickAction={{ id: 'home-shaper-axes', target: 'printer', titleKey: 'calibrations.shaper.park',
+              enabled: () => store.shaperState.busy === '' && !isPrinting, run: ctx => park(ctx.printerId!) }}>
             {i18n.t('calibrations.shaper.park')}
           </button>
-          <button class="btn primary" disabled={store.shaperState.busy !== '' || isPrinting || notHomed} onclick={run}>
+          <button class="btn primary" disabled={store.shaperState.busy !== '' || isPrinting || notHomed}
+            use:clickAction={{ id: 'run-shaper', target: 'printer', titleKey: 'calibrations.run',
+              enabled: () => store.shaperState.busy === '' && !isPrinting && !notHomed,
+              run: (ctx, signal) => run(ctx.printerId!, signal) }}>
             {#if store.shaperState.busy !== ''}
               <Loader size="sm" inline text="" /> {i18n.t('calibrations.running')}
             {:else}
@@ -408,10 +451,15 @@
         {/if}
 
         <div class="row btn-row">
-          <button class="btn" disabled={!store.shaperState.recommended || store.shaperState.busy !== '' || store.shaperState.axis === 'XY'} onclick={applyRecommended}>
+          <button class="btn" disabled={!store.shaperState.recommended || store.shaperState.busy !== '' || store.shaperState.axis === 'XY'}
+            use:clickAction={{ id: 'apply-shaper-recommendation', target: 'printer', titleKey: 'calibrations.shaper.apply',
+              enabled: () => Boolean(store.shaperState.recommended) && store.shaperState.busy === '' && store.shaperState.axis !== 'XY',
+              run: ctx => applyRecommended(ctx.printerId!) }}>
             {i18n.t('calibrations.shaper.apply')}
           </button>
-          <button class="btn primary" disabled={store.shaperState.busy !== '' || isPrinting} onclick={() => (saveOpen = true)}>
+          <button class="btn primary" disabled={store.shaperState.busy !== '' || isPrinting}
+            use:clickAction={{ id: 'open-save-config', enabled: () => store.shaperState.busy === '' && !isPrinting,
+              run: () => { saveOpen = true; } }}>
             <Icon name="save" size={14} />
             {i18n.t('calibrations.saveConfig')}
           </button>
@@ -448,7 +496,8 @@
           <div class="menu-wrap" data-menu="belts">
             <button
               class="icon-btn"
-              onclick={(e) => { e.stopPropagation(); beltsMenuOpen = !beltsMenuOpen; }}
+              use:clickAction={{ id: 'toggle-belts-settings', stopPropagation: true,
+                run: () => { beltsMenuOpen = !beltsMenuOpen; } }}
               title={i18n.t('calibrations.shaper.settings')}
               aria-label={i18n.t('calibrations.shaper.settings')}
             >
@@ -461,7 +510,10 @@
                   <select
                     class="select"
                     value={store.shaperState.kinematics}
-                    onchange={(e) => setKinematics(e.currentTarget.value as 'auto' | 'corexy' | 'delta')}
+                    use:changeAction={{ id: 'set-belts-kinematics', target: 'printer',
+                      eventParams: event => ({ value: (event.currentTarget as HTMLSelectElement).value }),
+                      run: ctx => { const value = ctx.params.value;
+                        if (value === 'auto' || value === 'corexy' || value === 'delta') setKinematics(value); } }}
                   >
                     <option value="auto">{i18n.t('calibrations.belts.auto')}</option>
                     <option value="corexy">CoreXY</option>
@@ -474,7 +526,9 @@
                   <select
                     class="select"
                     value={store.shaperState.beltsCmd}
-                    onchange={(e) => setBeltsCmd(e.currentTarget.value)}
+                    use:changeAction={{ id: 'set-belts-command', target: 'printer',
+                      eventParams: event => ({ value: (event.currentTarget as HTMLSelectElement).value }),
+                      run: ctx => setBeltsCmd((ctx.params.value ?? '')) }}
                   >
                     {#if !store.state.shellCommands.includes(store.shaperState.beltsCmd)}
                       <option value={store.shaperState.beltsCmd}>{store.shaperState.beltsCmd}</option>
@@ -488,7 +542,7 @@
             {/if}
           </div>
 
-          <HeaderHelp title={i18n.t('calibrations.belts.title')}>
+          <HeaderHelp title={i18n.t('calibrations.belts.title')} bindTrigger={helpBelts}>
             <BeltsHelp />
           </HeaderHelp>
         </div>
@@ -511,12 +565,13 @@
       <div class="header-actions">
         <button
           class="icon-btn"
-          onclick={() => void refreshGallery(store.shaperState, api.moonrakerFor(api.printer.id))}
+          use:clickAction={{ id: 'refresh-shaper-gallery', target: 'printer', titleKey: 'calibrations.shaper.refreshGallery',
+            run: ctx => refreshGallery(store.shaperState, api.moonrakerFor(ctx.printerId!)) }}
           title={i18n.t('calibrations.shaper.refreshGallery')}
         >
           <Icon name="refresh" size={14} />
         </button>
-        <HeaderHelp title={i18n.t('calibrations.graphs.title')}>
+        <HeaderHelp title={i18n.t('calibrations.graphs.title')} bindTrigger={helpGraphs}>
           <GraphsHelp />
         </HeaderHelp>
       </div>
@@ -539,8 +594,8 @@
     message={i18n.t('calibrations.shaper.saveConfirmText')}
     confirmLabel={i18n.t('calibrations.shaper.saveConfig')}
     danger={true}
-    onConfirm={confirmSave}
-    onClose={() => (saveOpen = false)}
+    onConfirm={() => invoke('confirm-save-config')}
+    onClose={() => invoke('close-save-config')}
   />
 {/if}
 
