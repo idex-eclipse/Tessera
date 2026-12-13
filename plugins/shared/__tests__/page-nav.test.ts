@@ -4,7 +4,7 @@ import type { PluginApi, PluginManifest } from '../../../plugin-sdk/src/types';
 import * as calibrations from '../../calibrations/hotkeys';
 import { calibrationsManifest } from '../../calibrations/manifest';
 import * as config from '../../config/hotkeys';
-import * as gcodePreview from '../../gcode-preview/hotkeys';
+import { openPreview } from '../../gcode-preview/actions';
 import { gcodePreviewManifest } from '../../gcode-preview/manifest';
 import { configManifest } from '../../config/manifest';
 import * as history from '../../history/hotkeys';
@@ -47,7 +47,6 @@ const OPEN_PAGE_KEYS: Array<[PluginManifest, Record<string, unknown>, string, st
   [systemManifest, system, 'open-machine', 'M', 'hotkeyOpenMachine', 'machine'],
   [configManifest, config, 'open-config', 'Shift+C', 'hotkeyOpenConfig', 'config'],
   [calibrationsManifest, calibrations, 'open-calibrations', 'Shift+A', 'hotkeyOpenCalibrations', 'calibrations'],
-  [gcodePreviewManifest, gcodePreview, 'open-preview', 'G', 'hotkeyOpenPreview', 'gcode-preview'],
 ];
 
 describe.each(OPEN_PAGE_KEYS)('open-page hotkey of %#', (manifest, mod, id, keys, handler, page) => {
@@ -63,6 +62,16 @@ describe.each(OPEN_PAGE_KEYS)('open-page hotkey of %#', (manifest, mod, id, keys
     (mod[handler] as (a: PluginApi) => void)(api('printer-1'));
     expect(location.hash).toBe(`#/p/printer-1/${page}`);
   });
+});
+
+it('opens G-code preview on the printer captured by its action', () => {
+  const location = { hash: '' };
+  vi.stubGlobal('location', location);
+  expect(gcodePreviewManifest.hotkeys?.find(key => key.id === 'open-preview')).toMatchObject({
+    scope: 'global', keys: 'G', action: 'open-preview',
+  });
+  openPreview(api('other'), { printerId: 'printer-1', pageId: null, viewId: null, params: { file: 'gcodes/a b.gcode' } });
+  expect(location.hash).toBe('#/p/printer-1/gcode-preview?file=gcodes%2Fa%20b.gcode');
 });
 
 describe('system upload hotkeys', () => {

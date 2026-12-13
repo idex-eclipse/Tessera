@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, untrack } from 'svelte';
+  import { untrack } from 'svelte';
   import * as THREE from 'three';
   import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 
@@ -11,7 +11,8 @@
   import Icon from '../../../shared/icons/Icon.svelte';
   import { useExcludeObjects } from '../../../shared/exclude-objects/use-exclude-objects.svelte.ts';
   import ConfirmDialog from '../../../shared/confirm-dialog.svelte';
-  import { previewUi } from '../../state/preview-ui-state.svelte';
+  import type { ActionContext } from '../../../../plugin-sdk/src/types';
+  import { excludePreviewObject, previewControls } from '../../actions';
 
   // ---- 1. props первым: Svelte 5 требует объявление до первого $effect ----
   let {
@@ -32,6 +33,7 @@
 
   // ---- 2. top-level hooks ----
   const api = usePluginApi();
+  const actionControls = previewControls(api);
   const i18n = api.i18n;
   const klippy = useKlippyState(api);
   const excludeStore = useExcludeObjects(api);
@@ -78,17 +80,28 @@
 
   let confirmExclude = $state<string | null>(null);
 
-  // открытый диалог гасит команды hotkeys; при размонтировании флаг снимается
-  $effect(() => {
-    previewUi.dialogOpen = confirmExclude !== null;
-  });
-  onDestroy(() => {
-    previewUi.dialogOpen = false;
-  });
+  // The confirmation belongs to this 3D viewer even when another preview is mounted.
+  const panel = { dialogOpen: () => confirmExclude !== null, controls: {
+    'request-exclude': {
+      enabled: (ctx: ActionContext) => klippy.ready && excludeStore.available &&
+        excludeStore.objects.some(o => o.name === ctx.params.name && !o.excluded),
+      run: (ctx: ActionContext) => { confirmExclude = ctx.params.name ?? null; },
+    },
+    'exclude-object': {
+      enabled: (ctx: ActionContext) => klippy.ready && confirmExclude === ctx.params.name &&
+        excludeStore.objects.some(o => o.name === ctx.params.name && !o.excluded),
+      run: async (ctx: ActionContext) => {
+        try {
+          await excludePreviewObject(api, ctx);
+        } finally { confirmExclude = null; }
+      },
+    },
+  } };
+
+  $effect(() => { void confirmExclude; void klippy.ready; void excludeStore.available; void excludeStore.objects; api.actions.invalidate(); });
 
   function doExclude(): void {
-    if (confirmExclude) void excludeStore.exclude(confirmExclude);
-    confirmExclude = null;
+    if (wrapEl && confirmExclude) void api.actions.view(wrapEl).invoke('exclude-object', { name: confirmExclude });
   }
 
   // ---- 5. derived ----
@@ -547,13 +560,12 @@
   });
 </script>
 
-<div class="canvas-wrap" bind:this={wrapEl}>
+<div class="canvas-wrap" bind:this={wrapEl} use:actionControls.bind={panel}>
   <canvas bind:this={canvasEl}></canvas>
   {#each buttonPositions.filter((b) => b.visible) as bp (bp.name)}
     <button
       class="obj-btn"
       class:excluded={bp.excluded}
-      disabled={!klippy.ready || bp.excluded}
       title={bp.excluded
         ? i18n.t('gcodePreview.excluded')
         : !klippy.ready
@@ -561,10 +573,7 @@
           : i18n.t('gcodePreview.excludeObject', { name: bp.name })}
       style:left="{bp.x}px"
       style:top="{bp.y}px"
-      onclick={(e) => {
-        e.stopPropagation();
-        if (klippy.ready && !bp.excluded) confirmExclude = bp.name;
-      }}
+      use:actionControls.button={{ id: 'request-exclude', params: { name: bp.name }, stop: true }}
     >
       <Icon name="x" size={12} />
     </button>

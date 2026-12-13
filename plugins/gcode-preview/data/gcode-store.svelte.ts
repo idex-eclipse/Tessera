@@ -14,6 +14,8 @@ const MAX_ENTRIES = 6;
 let byFile = $state<Record<string, GcodeEntry>>({});
 /** Порядок использования (последний — самый свежий) для вытеснения. */
 const order: string[] = [];
+// A reload needs the real pending task for Action API busy state and must supersede stale fetches.
+const inFlight = new Map<string, Promise<void>>();
 
 /** Ключ кэша: файл с одинаковым путём на разных принтерах — разные файлы. */
 function keyOf(printerId: string, path: string): string {
@@ -30,18 +32,18 @@ function touch(k: string): void {
   }
 }
 
-/**
- * Загружает и разбирает файл, если его ещё нет в кэше. Идемпотентно. Реактивно читает
- * только api.printer.id (вызов из $effect перезапускается при смене принтера); кэш
- * проверяется через обычный массив order, поэтому записи в byFile эффект не будят.
+/** Loads and parses a file once per printer and path.
+ * @param api Owner-scoped plugin API.
+ * @param path Moonraker file path.
+ * @param printerId Captured target printer, defaulting to the current printer.
+ * @returns The pending load, so Reload can stay busy until parsing finishes.
  */
-export function ensureParsed(api: PluginApi, path: string): void {
-  if (!path) return;
-  const printerId = api.printer.id;
+export function ensureParsed(api: PluginApi, path: string, printerId = api.printer.id): Promise<void> {
+  if (!path) return Promise.resolve();
   const k = keyOf(printerId, path);
   if (order.includes(k)) {
     touch(k);
-    return;
+    return inFlight.get(k) ?? Promise.resolve();
   }
   touch(k);
   byFile[k] = { status: 'loading' };
@@ -50,27 +52,36 @@ export function ensureParsed(api: PluginApi, path: string): void {
   const token = handle.authToken;
   const url = `${handle.httpBaseUrl}/server/files/${path.split('/').map(encodeURIComponent).join('/')}`;
 
-  (async () => {
+  let task!: Promise<void>;
+  task = (async () => {
     try {
       const res = await fetch(url, token ? { headers: { Authorization: `Bearer ${token}` } } : undefined);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const parsed = await parseGcodeAsync(await res.text());
       // за время загрузки запись могла быть вытеснена или сброшена — не воскрешаем её
-      if (order.includes(k)) byFile[k] = { status: 'ok', parsed };
+      if (order.includes(k) && inFlight.get(k) === task) byFile[k] = { status: 'ok', parsed };
     } catch (e) {
-      if (order.includes(k)) byFile[k] = { status: 'error', message: e instanceof Error ? e.message : String(e) };
+      if (order.includes(k) && inFlight.get(k) === task) byFile[k] = { status: 'error', message: e instanceof Error ? e.message : String(e) };
     }
   })();
+  inFlight.set(k, task);
+  void task.finally(() => { if (inFlight.get(k) === task) inFlight.delete(k); });
+  return task;
 }
 
-/** Сбросить запись и загрузить файл заново (файл на принтере мог измениться). */
-export function reloadParsed(api: PluginApi, path: string): void {
-  if (!path) return;
-  const k = keyOf(api.printer.id, path);
+/** Discards the cached file and starts a fresh load without accepting stale results.
+ * @param api Owner-scoped plugin API.
+ * @param path Moonraker file path.
+ * @param printerId Captured target printer, defaulting to the current printer.
+ * @returns The replacement load and parse task.
+ */
+export function reloadParsed(api: PluginApi, path: string, printerId = api.printer.id): Promise<void> {
+  if (!path) return Promise.resolve();
+  const k = keyOf(printerId, path);
   const i = order.indexOf(k);
   if (i !== -1) order.splice(i, 1);
   delete byFile[k];
-  ensureParsed(api, path);
+  return ensureParsed(api, path, printerId);
 }
 
 export function getEntry(api: PluginApi, path: string): GcodeEntry | undefined {

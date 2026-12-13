@@ -65,7 +65,12 @@
         <GCodeViewer parsed={entry.parsed} progressSeg={progressSeg} allow3d={false} />
         <div class="widget-footer">
           <bdi class="file-name">{path.split('/').pop() ?? ''}</bdi>
-          <a class="open-page" href={pageHref}>{i18n.t('gcodePreview.openPage')}</a>
+          <a class="open-page" href={pageHref} onclick={(event) => {
+            // Keep the link's native gestures and copyable deep link.
+            if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+            event.preventDefault();
+            void api.actions.view(event.currentTarget).invoke('open-preview', path ? { file: path } : undefined);
+          }}>{i18n.t('gcodePreview.openPage')}</a>
         </div>
       {/if}
     </div>

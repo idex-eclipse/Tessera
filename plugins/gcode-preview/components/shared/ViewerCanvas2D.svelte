@@ -1,7 +1,6 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
-
-  import { previewUi } from '../../state/preview-ui-state.svelte';
+  import type { ActionContext } from '../../../../plugin-sdk/src/types';
+  import { excludePreviewObject, previewControls } from '../../actions';
   import type { ParsedGcode } from '../../lib/parse-gcode';
   import { extruderRgb, typeRgb } from '../../lib/colors';
   import { usePluginApi } from '../../../../plugin-sdk/src/svelte/index';
@@ -11,6 +10,7 @@
   import ConfirmDialog from '../../../shared/confirm-dialog.svelte';
 
   const api = usePluginApi();
+  const controls = previewControls(api);
   const i18n = api.i18n;
   const klippy = useKlippyState(api);
   const excludeStore = useExcludeObjects(api);
@@ -215,17 +215,27 @@
   // подтверждение исключения: клик паркует имя, команда уходит только из диалога
   let confirmExclude = $state<string | null>(null);
 
-  // открытый диалог гасит команды hotkeys; при размонтировании флаг снимается
-  $effect(() => {
-    previewUi.dialogOpen = confirmExclude !== null;
-  });
-  onDestroy(() => {
-    previewUi.dialogOpen = false;
-  });
+  // The dialog blocks only this viewer; its confirmation remains an available action.
+  const panel = { dialogOpen: () => confirmExclude !== null, controls: {
+    'request-exclude': {
+      enabled: (ctx: ActionContext) => canExclude && excludeStore.objects.some(o => o.name === ctx.params.name && !o.excluded),
+      run: (ctx: ActionContext) => { confirmExclude = ctx.params.name ?? null; },
+    },
+    'exclude-object': {
+      enabled: (ctx: ActionContext) => canExclude && confirmExclude === ctx.params.name &&
+        excludeStore.objects.some(o => o.name === ctx.params.name && !o.excluded),
+      run: async (ctx: ActionContext) => {
+        try {
+          await excludePreviewObject(api, ctx);
+        } finally { confirmExclude = null; }
+      },
+    },
+  } };
+
+  $effect(() => { void confirmExclude; void canExclude; void excludeStore.objects; api.actions.invalidate(); });
 
   function doExclude(): void {
-    if (confirmExclude) void excludeStore.exclude(confirmExclude);
-    confirmExclude = null;
+    if (wrapEl && confirmExclude) void api.actions.view(wrapEl).invoke('exclude-object', { name: confirmExclude });
   }
 
   function centroidOf(poly: Array<{ x: number; y: number }>): { x: number; y: number } {
@@ -303,7 +313,7 @@
   }
 </script>
 
-<div class="canvas-wrap" bind:this={wrapEl}>
+<div class="canvas-wrap" bind:this={wrapEl} use:controls.bind={panel}>
   <canvas
     bind:this={canvasEl}
     class:interactive
@@ -317,7 +327,6 @@
     <button
       class="obj-btn"
       class:excluded={bp.excluded}
-      disabled={!canExclude || bp.excluded}
       title={bp.excluded
         ? i18n.t('gcodePreview.excluded')
         : !canExclude
@@ -325,10 +334,7 @@
           : i18n.t('gcodePreview.excludeObject', { name: bp.name })}
       style:left="{bp.x}px"
       style:top="{bp.y}px"
-      onclick={(e) => {
-        e.stopPropagation();
-        if (canExclude && !bp.excluded) confirmExclude = bp.name;
-      }}
+      use:controls.button={{ id: 'request-exclude', params: { name: bp.name }, stop: true }}
     >
       <Icon name="x" size={12} />
     </button>

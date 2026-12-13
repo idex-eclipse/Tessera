@@ -10,29 +10,15 @@ import { consoleManifest } from '../../console/manifest';
 import { historyManifest } from '../../history/manifest';
 import { jobsManifest } from '../../jobs/manifest';
 import { systemManifest } from '../../system/manifest';
-import * as hotkeys from '../hotkeys';
+import { excludePreviewObject, openPreview, setupPreviewActions } from '../actions';
 import { en } from '../i18n/locales/en';
 import { ru } from '../i18n/locales/ru';
 import { gcodePreviewManifest } from '../manifest';
 import { ensureParsed, getEntry, reloadParsed } from '../data/gcode-store.svelte';
-import {
-  onPreviewCommand,
-  previewUi,
-  sendPreviewCommand,
-  type PreviewCommand,
-} from '../state/preview-ui-state.svelte';
 
 afterEach(() => {
   vi.unstubAllGlobals();
-  previewUi.dialogOpen = false;
 });
-
-/** Подписка как у смонтированного компонента; возвращает принятые команды и отписку. */
-function listen() {
-  const got: PreviewCommand[] = [];
-  const off = onPreviewCommand((c) => got.push(c));
-  return { got, off };
-}
 
 const GCODE = 'G1 Z0.2 F1000\nG1 X10 Y10 E1\nG1 Z0.4\nG1 X20 Y20 E2\n';
 
@@ -93,6 +79,28 @@ describe('gcode-store', () => {
     expect((await settled(api, 'gcodes/e.gcode')).status).toBe('ok');
   });
 
+  it('keeps Reload pending until parsing finishes and ignores an older response', async () => {
+    let finishOld!: (value: { ok: boolean; text: () => Promise<string> }) => void;
+    let finishNew!: (value: { ok: boolean; text: () => Promise<string> }) => void;
+    const fetchMock = vi.fn()
+      .mockImplementationOnce(() => new Promise(resolve => { finishOld = resolve; }))
+      .mockImplementationOnce(() => new Promise(resolve => { finishNew = resolve; }));
+    vi.stubGlobal('fetch', fetchMock);
+    const api = fakeApi('reload-printer');
+    const original = ensureParsed(api, 'gcodes/reload.gcode');
+    const reload = reloadParsed(api, 'gcodes/reload.gcode');
+    let done = false;
+    void reload.then(() => { done = true; });
+    expect(done).toBe(false);
+    finishNew({ ok: true, text: async () => `${GCODE}G1 Z0.6\nG1 X30 Y30 E3\n` });
+    await reload;
+    expect(done).toBe(true);
+    const latest = getEntry(api, 'gcodes/reload.gcode');
+    finishOld({ ok: true, text: async () => GCODE });
+    await original;
+    expect(getEntry(api, 'gcodes/reload.gcode')).toEqual(latest);
+  });
+
   it('keeps only a few parsed files in memory (oldest evicted)', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, text: async () => GCODE })));
     const api = fakeApi('pc');
@@ -114,100 +122,44 @@ describe('gcode-store', () => {
   });
 });
 
-describe('hotkey handlers', () => {
+describe('preview actions', () => {
   it('G opens the preview page of the active printer', () => {
     const location = { hash: '' };
     vi.stubGlobal('location', location);
-    hotkeys.hotkeyOpenPreview({ printer: { id: 'printer-1' } } as unknown as PluginApi);
+    openPreview({} as PluginApi, { printerId: 'printer-1', pageId: null, viewId: null, params: {} });
     expect(location.hash).toBe('#/p/printer-1/gcode-preview');
   });
 
-  it('send one command each, in order', () => {
-    const { got, off } = listen();
-    hotkeys.hotkeyLayerUp();
-    hotkeys.hotkeyLayerDown10();
-    hotkeys.hotkeyToggleMode();
+  it('registers every existing binding under its stable ID', () => {
+    const ids = new Set(gcodePreviewManifest.actions?.map(action => action.id));
+    const api = { actions: { register: (action: { id: string }) => {
+      ids.add(action.id);
+      return () => ids.delete(action.id);
+    } } } as unknown as PluginApi;
+    const off = setupPreviewActions(api);
+    for (const binding of gcodePreviewManifest.hotkeys ?? []) {
+      expect(binding.action).toBe(binding.id);
+      expect(ids.has(binding.id)).toBe(true);
+    }
     off();
-    expect(got).toEqual([
-      { name: 'layer-step', amount: 1 },
-      { name: 'layer-step', amount: -10 },
-      { name: 'toggle-mode' },
-    ]);
   });
 
-  it('stay quiet while the exclude-object dialog is open', () => {
-    const { got, off } = listen();
-    previewUi.dialogOpen = true;
-    sendPreviewCommand({ name: 'clear' });
-    hotkeys.hotkeyReloadPreview();
-    off();
-    expect(got).toEqual([]);
-  });
-});
-
-describe('preview commands', () => {
-  it('reach every mounted subscriber exactly once (page and widget at the same time)', () => {
-    const a = listen();
-    const b = listen();
-    sendPreviewCommand({ name: 'toggle-travel' });
-    a.off();
-    b.off();
-    expect(a.got).toEqual([{ name: 'toggle-travel' }]);
-    expect(b.got).toEqual([{ name: 'toggle-travel' }]);
-  });
-
-  it('are not delivered after unsubscribing, and not replayed to late subscribers', () => {
-    const early = listen();
-    sendPreviewCommand({ name: 'layer-first' });
-    early.off();
-    sendPreviewCommand({ name: 'layer-last' });
-
-    const late = listen();
-    late.off();
-    expect(early.got).toEqual([{ name: 'layer-first' }]);
-    expect(late.got).toEqual([]);
-  });
-
-  it('do not collapse when sent back to back in the same tick', () => {
-    const { got, off } = listen();
-    sendPreviewCommand({ name: 'layer-step', amount: 1 });
-    sendPreviewCommand({ name: 'layer-step', amount: 1 });
-    off();
-    expect(got).toHaveLength(2);
-  });
-
-  it('are harmless without subscribers', () => {
-    expect(() => sendPreviewCommand({ name: 'reload' })).not.toThrow();
-  });
-
-  it('survive a failing subscriber and a subscriber that unsubscribes while handling', () => {
-    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const bad = onPreviewCommand(() => {
-      throw new Error('boom');
-    });
-    let once = 0;
-    const offSelf: () => void = onPreviewCommand(() => {
-      once++;
-      offSelf();
-    });
-    const ok = listen();
-
-    sendPreviewCommand({ name: 'toggle-bounds' });
-    sendPreviewCommand({ name: 'toggle-bounds' });
-
-    bad();
-    ok.off();
-    errors.mockRestore();
-    expect(ok.got).toHaveLength(2);
-    expect(once).toBe(1);
+  it('sends a confirmed object exclusion to the captured printer and propagates errors', async () => {
+    const request = vi.fn(async () => { throw new Error('guard denied'); });
+    const moonrakerFor = vi.fn(() => ({ request }));
+    const api = { moonrakerFor, printer: { id: 'other' } } as unknown as PluginApi;
+    const context = { printerId: 'target', pageId: 'gcode-preview', viewId: 'view', params: { name: 'part-a' } };
+    await expect(excludePreviewObject(api, context)).rejects.toThrow('guard denied');
+    expect(moonrakerFor).toHaveBeenCalledWith('target');
+    expect(request).toHaveBeenCalledWith('printer.gcode.script', { script: 'EXCLUDE_OBJECT NAME=part-a' });
   });
 });
 
 describe('manifest', () => {
-  it('declares exported handlers, titled hotkeys and an existing page', () => {
-    const exported = hotkeys as Record<string, unknown>;
+  it('declares actions, titled hotkeys and an existing page', () => {
+    expect(gcodePreviewManifest).toMatchObject({ version: '5.0.0', pluginApi: '1.3', setupActions: 'setupPreviewActions' });
     for (const h of gcodePreviewManifest.hotkeys ?? []) {
-      expect(typeof exported[h.handler!]).toBe('function');
+      expect(h.action).toBeTruthy();
       expect(h.titleKey?.startsWith('gcodePreview.hotkeys.')).toBe(true);
     }
     expect(gcodePreviewManifest.hotkeys?.find((h) => h.id === 'open-preview')).toMatchObject({

@@ -115,6 +115,35 @@ async function checkConsoleActions(page: Page): Promise<void> {
   await page.evaluate(() => { location.hash = '#/p/mock-ready/console'; });
 }
 
+/** Exercises preview buttons and page shortcuts against one mounted viewer. */
+async function checkPreviewActions(page: Page): Promise<void> {
+  const root = page.locator('mpu-gcode-preview-page');
+  await root.locator('.viewer').waitFor();
+  const travel = root.locator('label.check').filter({ hasText: 'Travel' }).locator('input');
+  const original = await travel.isChecked();
+  await travel.click();
+  assert.notEqual(await travel.isChecked(), original);
+  await root.locator('.page-title').click();
+  await page.keyboard.press('Alt+t');
+  assert.equal(await travel.isChecked(), original);
+
+  const layer = root.locator('.layer-count');
+  const before = Number((await layer.innerText()).split('/')[0]);
+  await page.keyboard.press('Alt+PageDown');
+  assert.equal(Number((await layer.innerText()).split('/')[0]), before - 1);
+
+  await root.getByRole('button', { name: '3D', exact: true }).click();
+  assert.match(await root.getByRole('button', { name: '3D', exact: true }).getAttribute('class') ?? '', /active/);
+  await root.locator('.page-title').click();
+  await page.keyboard.press('Alt+m');
+  assert.match(await root.getByRole('button', { name: '2D', exact: true }).getAttribute('class') ?? '', /active/);
+  await root.getByRole('button', { name: 'Tips' }).click();
+  await root.locator('.help-menu').waitFor();
+  await page.keyboard.press('Escape');
+  await root.getByRole('button', { name: 'Clear', exact: true }).click();
+  await root.getByText('No file selected').waitFor();
+}
+
 /** Exercise every chip that substitutes the Klippy-not-ready placeholder. */
 async function assertChipReadiness(page: Page, app: Awaited<ReturnType<typeof startMockDev>>): Promise<void> {
   await page.goto(`${app.url}/#/p/mock-ready?edit=1`);
@@ -210,6 +239,7 @@ async function main(): Promise<void> {
     await page.getByRole('menuitem', { name: 'G-code preview' }).click();
     await page.waitForURL(/gcode-preview/);
     await page.getByText('mock-cube.gcode', { exact: false }).first().waitFor();
+    await checkPreviewActions(page);
     await open(page, app.url, '#/p/mock-ready/jobs', 'mock-cube.gcode');
     await page.locator('tr.row-file').filter({ hasText: 'demo-bracket.gcode' }).click();
     await page.getByRole('menuitem', { name: 'Create copy' }).click();
@@ -487,7 +517,7 @@ async function main(): Promise<void> {
       }
     }
     await page.setViewportSize({ width: 768, height: 900 });
-    for (const route of ['#/', '#/p/mock-ready/jobs', '#/p/mock-ready/calibrations', '#/p/mock-ready/console', '#/settings/hotkeys', '#/settings/general']) {
+    for (const route of ['#/', '#/p/mock-ready/jobs', '#/p/mock-ready/calibrations', '#/p/mock-ready/console', '#/p/mock-ready/gcode-preview', '#/settings/hotkeys', '#/settings/general']) {
       await page.goto(`${app.url}/${route}`);
       await page.locator('html').evaluate((element) => element.setAttribute('dir', 'rtl'));
       await page.waitForTimeout(150);

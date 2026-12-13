@@ -1,14 +1,18 @@
 <script lang="ts">
   import { usePluginApi } from '../../../../../plugin-sdk/src/svelte/index';
+  import type { ActionContext } from '../../../../../plugin-sdk/src/types';
   import { useKlippyState } from '../../../../shared/klippy-state/use-klippy-state.svelte.ts';
 
   import HeaderHelp from '../../../../shared/header-help/HeaderHelp.svelte';
 
   import Icon from '../../../../shared/icons/Icon.svelte';
   import { clearPreview } from '../../../state/preview-ui-state.svelte';
+  import { excludePreviewObject, previewControls, previewHelpButton } from '../../../actions';
   import { useExcludeObjects } from '../../../../shared/exclude-objects/use-exclude-objects.svelte.ts';
 
   const api = usePluginApi();
+  const controls = previewControls(api);
+  const bindHelp = previewHelpButton(api);
   const i18n = api.i18n;
   const klippy = useKlippyState(api);
   const excludeStore = useExcludeObjects(api);
@@ -41,6 +45,19 @@
     listOpen = !listOpen;
   }
 
+  // The header is its own host surface, separate from the widget body.
+  const panel = { controls: {
+    'clear-preview': { run: (ctx: { printerId: string | null }) => clearPreview(api, 'widget', ctx.printerId!) },
+    'toggle-objects': { enabled: () => excludeStore.available && excludeStore.objects.length > 0, run: toggleList },
+    'exclude-object': {
+      enabled: (ctx: ActionContext) => klippy.ready &&
+        excludeStore.objects.some(object => object.name === ctx.params.name && !object.excluded),
+      run: (ctx: ActionContext) => excludePreviewObject(api, ctx),
+    },
+  } };
+
+  $effect(() => { void klippy.ready; void excludeStore.available; void excludeStore.objects; api.actions.invalidate(); });
+
   $effect(() => {
     if (!listOpen || !menuEl) return;
     place();
@@ -64,12 +81,12 @@
   });
 </script>
 
-<div class="hdr">
+<div class="hdr" use:controls.bind={panel}>
   <button
     class="icon-btn"
     title={i18n.t('gcodePreview.clear')}
     aria-label={i18n.t('gcodePreview.clear')}
-    onclick={() => clearPreview(api, 'widget')}
+    use:controls.button={{ id: 'clear-preview' }}
   >
     <Icon name="x" />
   </button>
@@ -82,12 +99,12 @@
       title={i18n.t('gcodePreview.objects')}
       aria-label={i18n.t('gcodePreview.objects')}
       aria-expanded={listOpen}
-      onclick={toggleList}
+      use:controls.button={{ id: 'toggle-objects' }}
     >
       <Icon name="list" size={16} />
     </button>
   {/if}
-  <HeaderHelp title={i18n.t('gcodePreview.help.Title')}>
+  <HeaderHelp title={i18n.t('gcodePreview.help.Title')} bindTrigger={bindHelp}>
     <h4>{i18n.t('gcodePreview.help.FollowTitle')}</h4>
     <p>{i18n.t('gcodePreview.help.FollowText')}</p>
 
@@ -118,15 +135,12 @@
         class="obj-item"
         class:excluded={o.excluded}
         class:current={o.current}
-        disabled={!klippy.ready || o.excluded}
         title={o.excluded
           ? i18n.t('gcodePreview.excluded')
           : !klippy.ready
             ? i18n.t('common.klipperNotReady')
             : i18n.t('gcodePreview.excludeObject', { name: o.name })}
-        onclick={() => {
-          if (klippy.ready && !o.excluded) void excludeStore.exclude(o.name);
-        }}
+        use:controls.button={{ id: 'exclude-object', params: { name: o.name } }}
       >
         <bdi class="obj-name">{o.name}</bdi>
         {#if o.current}<span class="obj-badge current">{i18n.t('gcodePreview.current')}</span>{/if}

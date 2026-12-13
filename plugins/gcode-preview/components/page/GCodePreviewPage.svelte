@@ -9,12 +9,15 @@
 
   import { untrack } from 'svelte';
 
-  import { isCleared, unclear, clearPreview, usePreviewCommands } from '../../state/preview-ui-state.svelte';
+  import { isCleared, unclear, clearPreview } from '../../state/preview-ui-state.svelte';
+  import { previewControls, previewHelpButton } from '../../actions';
   import Icon from '../../../shared/icons/Icon.svelte';
   import Loader from '../../../shared/loader/Loader.svelte';
   import HeaderHelp from '../../../shared/header-help/HeaderHelp.svelte';
 
   const api = usePluginApi();
+  const controls = previewControls(api);
+  const bindHelp = previewHelpButton(api);
   const i18n = api.i18n;
   let { params = {} }: { params?: Record<string, string> } = $props();
   const progress = usePrintProgress(api);
@@ -52,14 +55,13 @@
     if (fn) untrack(() => unclear(api, 'page'));
   });
 
-  // Alt+X / Alt+R из hotkeys
-  usePreviewCommands((c) => {
-    if (c.name === 'clear') {
-      if (path) clearPreview(api, 'page');
-    } else if (c.name === 'reload') {
-      reloadParsed(api, path);
-    }
-  });
+  // Keep the page controller mounted while parsing or displaying an error, so Reload remains available.
+  const panel = { controls: {
+    'clear-preview': { enabled: () => Boolean(path), run: (ctx: { printerId: string | null }) => clearPreview(api, 'page', ctx.printerId!) },
+    'reload-preview': { enabled: () => Boolean(path), run: (ctx: { printerId: string | null }) => reloadParsed(api, path, ctx.printerId!) },
+  } };
+
+  $effect(() => { void path; api.actions.invalidate(); });
 
   $effect(() => {
     ensureParsed(api, path);
@@ -69,7 +71,7 @@
 <!-- page (replacement): the whole page content -->
 <ExtensionPoint point="page">
   {#snippet original()}
-    <div class="preview-page">
+    <div class="preview-page" use:controls.bind={panel}>
       <div class="preview-card">
         <div class="page-header">
           <span class="page-title">{i18n.t('gcodePreview.title')}</span>
@@ -79,12 +81,12 @@
               class="clear-btn"
               title={i18n.t('gcodePreview.clear')}
               aria-label={i18n.t('gcodePreview.clear')}
-              onclick={() => clearPreview(api, 'page')}
+              use:controls.button={{ id: 'clear-preview' }}
             >
               <Icon name="x" size={14} />
             </button>
           {/if}
-          <HeaderHelp title={i18n.t('gcodePreview.help.Title')}>
+          <HeaderHelp title={i18n.t('gcodePreview.help.Title')} bindTrigger={bindHelp}>
             <h4>{i18n.t('gcodePreview.help.FollowTitle')}</h4>
             <p>{i18n.t('gcodePreview.help.FollowText')}</p>
 

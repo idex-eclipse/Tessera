@@ -7,9 +7,10 @@
 
   import { useExcludeObjects } from '../../../shared/exclude-objects/use-exclude-objects.svelte';
   import { useSetting } from '../../../shared/settings/create-setting.svelte';
-  import { usePreviewCommands } from '../../state/preview-ui-state.svelte';
+  import { previewControls } from '../../actions';
 
   const api = usePluginApi();
+  const controls = previewControls(api);
   const excludeStore = useExcludeObjects(api);
 
   let {
@@ -80,38 +81,45 @@
     if (l !== layer) layer = l;
   });
 
-  // Команды hotkeys (Alt+PageUp/PageDown, Alt+Home/End, Alt+T/B/M/F/C)
-  usePreviewCommands((c) => {
+  /** One viewer owns each visual command in its host-mounted page or widget body. */
+  function step(amount: number): void {
     const max = Math.max(0, parsed.layerZ.length - 1);
-    switch (c.name) {
-      case 'layer-step':
-        pauseFollow();
-        layer = Math.min(max, Math.max(0, layer + c.amount));
-        break;
-      case 'layer-first':
-        pauseFollow();
-        layer = 0;
-        break;
-      case 'layer-last':
-        pauseFollow();
-        layer = max;
-        break;
-      case 'toggle-travel':
-        showTravel = !showTravel;
-        break;
-      case 'toggle-bounds':
-        showBounds = !showBounds;
-        break;
-      case 'toggle-mode':
-        if (allow3d) mode = mode === '2d' ? '3d' : '2d';
-        break;
-      case 'toggle-follow':
-        if (progressSeg != null) setFollow(!follow);
-        break;
-      case 'toggle-color':
-        colorMode = colorMode === 'extruder' ? 'type' : 'extruder';
-        break;
-    }
+    pauseFollow();
+    layer = Math.min(max, Math.max(0, layer + amount));
+  }
+
+  const panel = { controls: {
+    'layer-up': { enabled: () => layer < parsed.layerZ.length - 1, run: () => step(1) },
+    'layer-down': { enabled: () => layer > 0, run: () => step(-1) },
+    'layer-up-10': { enabled: () => layer < parsed.layerZ.length - 1, run: () => step(10) },
+    'layer-down-10': { enabled: () => layer > 0, run: () => step(-10) },
+    'layer-first': { enabled: () => layer > 0, run: () => step(-layer) },
+    'layer-last': { enabled: () => layer < parsed.layerZ.length - 1, run: () => step(parsed.layerZ.length - 1 - layer) },
+    'toggle-travel': { run: () => { showTravel = !showTravel; } },
+    'toggle-bounds': { run: () => { showBounds = !showBounds; } },
+    'toggle-mode': { enabled: () => allow3d, run: () => { mode = mode === '2d' ? '3d' : '2d'; } },
+    'toggle-follow': { enabled: () => progressSeg != null, run: () => setFollow(!follow) },
+    'toggle-color': { run: () => { colorMode = colorMode === 'extruder' ? 'type' : 'extruder'; } },
+    'set-mode': { enabled: (ctx: { params: Record<string, string> }) =>
+      (ctx.params.value === '2d' || ctx.params.value === '3d') && (ctx.params.value !== '3d' || allow3d),
+      run: (ctx: { params: Record<string, string> }) => { mode = ctx.params.value as '2d' | '3d'; } },
+    'set-follow': { enabled: (ctx: { params: Record<string, string> }) => progressSeg != null && /^(true|false)$/.test(ctx.params.value ?? ''),
+      run: (ctx: { params: Record<string, string> }) => setFollow(ctx.params.value === 'true') },
+    'set-prev': { enabled: (ctx: { params: Record<string, string> }) => mode !== '3d' && /^(true|false)$/.test(ctx.params.value ?? ''),
+      run: (ctx: { params: Record<string, string> }) => { showPrev = ctx.params.value === 'true'; } },
+    'set-next': { enabled: (ctx: { params: Record<string, string> }) => mode !== '3d' && /^(true|false)$/.test(ctx.params.value ?? ''),
+      run: (ctx: { params: Record<string, string> }) => { showNext = ctx.params.value === 'true'; } },
+    'set-travel': { enabled: (ctx: { params: Record<string, string> }) => /^(true|false)$/.test(ctx.params.value ?? ''),
+      run: (ctx: { params: Record<string, string> }) => { showTravel = ctx.params.value === 'true'; } },
+    'set-bounds': { enabled: (ctx: { params: Record<string, string> }) => /^(true|false)$/.test(ctx.params.value ?? ''),
+      run: (ctx: { params: Record<string, string> }) => { showBounds = ctx.params.value === 'true'; } },
+    'set-color': { enabled: (ctx: { params: Record<string, string> }) => ctx.params.value === 'extruder' || ctx.params.value === 'type',
+      run: (ctx: { params: Record<string, string> }) => { colorMode = ctx.params.value as 'extruder' | 'type'; } },
+  } };
+
+  $effect(() => {
+    void layer; void parsed; void allow3d; void progressSeg; void mode;
+    api.actions.invalidate();
   });
 
   let noObjectsHint = $derived(
@@ -119,12 +127,12 @@
   );
 </script>
 
-<div class="viewer">
+<div class="viewer" use:controls.bind={panel}>
   <div class="viewer-toolbar">
     {#if allow3d}
       <div class="mode-switch">
-        <button class="mode" class:active={mode === '2d'} onclick={() => (mode = '2d')}>2D</button>
-        <button class="mode" class:active={mode === '3d'} onclick={() => (mode = '3d')}>3D</button>
+        <button class="mode" class:active={mode === '2d'} use:controls.button={{ id: 'set-mode', params: { value: '2d' } }}>2D</button>
+        <button class="mode" class:active={mode === '3d'} use:controls.button={{ id: 'set-mode', params: { value: '3d' } }}>3D</button>
       </div>
     {/if}
 
@@ -138,7 +146,7 @@
 
     {#if progressSeg != null}
       <label class="check">
-        <input type="checkbox" checked={follow} onchange={(e) => setFollow(e.currentTarget.checked)} />
+        <input type="checkbox" checked={follow} use:controls.change={{ id: 'set-follow', params: (node) => ({ value: String((node as HTMLInputElement).checked) }) }} />
         {i18n.t('gcodePreview.follow')}
       </label>
     {/if}
@@ -154,19 +162,19 @@
     />
 
     <label class="check">
-      <input type="checkbox" bind:checked={showPrev} disabled={allow3d && mode === '3d'} />
+        <input type="checkbox" checked={showPrev} use:controls.change={{ id: 'set-prev', params: (node) => ({ value: String((node as HTMLInputElement).checked) }) }} />
       {i18n.t('gcodePreview.prevLayer')}
     </label>
     <label class="check">
-      <input type="checkbox" bind:checked={showNext} disabled={allow3d && mode === '3d'} />
+        <input type="checkbox" checked={showNext} use:controls.change={{ id: 'set-next', params: (node) => ({ value: String((node as HTMLInputElement).checked) }) }} />
       {i18n.t('gcodePreview.nextLayer')}
     </label>
-    <label class="check"><input type="checkbox" bind:checked={showTravel} /> {i18n.t('gcodePreview.showTravel')}</label>
+    <label class="check"><input type="checkbox" checked={showTravel} use:controls.change={{ id: 'set-travel', params: (node) => ({ value: String((node as HTMLInputElement).checked) }) }} /> {i18n.t('gcodePreview.showTravel')}</label>
     <label class="check">
-        <input type="checkbox" bind:checked={showBounds} /> {i18n.t('gcodePreview.bounds')}
+        <input type="checkbox" checked={showBounds} use:controls.change={{ id: 'set-bounds', params: (node) => ({ value: String((node as HTMLInputElement).checked) }) }} /> {i18n.t('gcodePreview.bounds')}
     </label>
     <label class="check">
-      <select class="mode-select" bind:value={colorMode}>
+      <select class="mode-select" value={colorMode} use:controls.change={{ id: 'set-color', params: (node) => ({ value: node.value }) }}>
         <option value="extruder">{i18n.t('gcodePreview.byExtruder')}</option>
         <option value="type">{i18n.t('gcodePreview.byType')}</option>
       </select>
