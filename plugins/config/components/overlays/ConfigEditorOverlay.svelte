@@ -6,9 +6,11 @@
   import TextEditorDialog from '../../../shared/text-editor-dialog/text-editor-dialog.svelte';
   import ImageViewerDialog from '../../../shared/image-viewer-dialog/image-viewer-dialog.svelte';
   import Icon from '../../../shared/icons/Icon.svelte';
+  import { runUiAction } from '../../../shared/action-controls';
   import { configBackupRef, createFileOps, type FileRef } from '../../../shared/file-table/file-ops';
   import { loadMacroIndex, macroSectionEdit, type MacroDefinition } from '../../../shared/text-editor-dialog/macro-index';
   import type { KlippyState } from '../../../shared/klippy-state/use-klippy-state.svelte.ts';
+  import { configActionBridge } from '../../actions';
   import {
     clearConfigSession, closeConfigSessionTab, editorSession, openConfigSessionFile, requestConfigSessionClose,
     saveAllConfigSession, saveConfigSessionTab, selectConfigSessionTab, sessionTabId,
@@ -16,6 +18,7 @@
   } from '../../state/editor-session.svelte';
 
   const api = usePluginApi();
+  const actionBridge = configActionBridge(api);
   const i18n = api.i18n;
   const ops = createFileOps(api);
   let printerId = $derived(api.printer.id);
@@ -44,6 +47,12 @@
   let toolbarEl = $state<HTMLDivElement | null>(null);
   let measureEl = $state<HTMLDivElement | null>(null);
   let beforeLeave: (() => void) | null = null;
+
+  /** The button supplies the mounted view and the command captures its current tab. */
+  function act(element: Element, id: string, run: (signal: AbortSignal | null) => void | Promise<unknown>,
+    params: Record<string, string> = {}, target: 'printer' | 'view' = 'view'): void {
+    runUiAction(actionBridge, element, id, (_ctx, signal) => run(signal), params, target);
+  }
 
   $effect(() => {
     const toolbar = toolbarEl;
@@ -80,9 +89,9 @@
     requestConfigSessionClose(printerId);
   }
 
-  function saveAll(): Promise<boolean> {
+  function saveAll(signal?: AbortSignal | null): Promise<boolean> {
     leaveActive();
-    return saveAllConfigSession(api, printerId);
+    return saveAllConfigSession(api, printerId, signal);
   }
 
   /** Reuse the host strip gesture so wheel scrolling follows LTR/RTL and releases at either end. */
@@ -167,11 +176,11 @@
     else void closeConfigSessionTab(api, printerId, id, false);
   }
 
-  async function saveActive(text: string): Promise<boolean> {
+  async function saveActive(text: string, signal?: AbortSignal | null): Promise<boolean> {
     const tab = active;
     if (!tab) return false;
     tab.content = text;
-    return saveConfigSessionTab(api, printerId, tab.id);
+    return saveConfigSessionTab(api, printerId, tab.id, signal);
   }
 
   async function loadBackup(tab: ConfigSessionTab): Promise<{ text: string; path: string } | null> {
@@ -195,12 +204,12 @@
         {#each session.tabs as tab (tab.id)}
           <div class="session-tab" class:active={tab.id === active.id} role="presentation">
             <button class="session-tab-select" role="tab" aria-selected={tab.id === active.id}
-              title={`${tab.ref.root}/${tab.ref.path}`} onclick={() => selectTab(tab.id)}>
+              title={`${tab.ref.root}/${tab.ref.path}`} onclick={(event) => act(event.currentTarget, 'session-select-tab', () => selectTab(tab.id), { tab: tab.id })}>
               <span dir="ltr">{tab.ref.path}</span>{#if tab.content !== tab.saved}<span aria-hidden="true"> •</span>{/if}
             </button>
             <button class="session-tab-close" aria-label={i18n.t('config.closeTab', { file: tab.ref.path })}
               title={i18n.t('config.closeTab', { file: tab.ref.path })} disabled={session.busy}
-              onclick={() => requestTabClose(tab.id)}><Icon name="x" size={13} /></button>
+              onclick={(event) => act(event.currentTarget, 'session-close-tab', () => requestTabClose(tab.id), { tab: tab.id })}><Icon name="x" size={13} /></button>
           </div>
         {/each}
       </div>
@@ -210,21 +219,21 @@
           {#if hasSettings}
             <button class="session-action" class:active={settingsOpen} title={i18n.t('config.editorSettings')}
               aria-label={i18n.t('config.editorSettings')}
-              onclick={(event) => settingsToggle?.(event.currentTarget)}><Icon name="settings" size={15} /><span class="btn-label">{i18n.t('config.editorSettings')}</span></button>
+              onclick={(event) => act(event.currentTarget, 'session-settings', () => settingsToggle?.(event.currentTarget))}><Icon name="settings" size={15} /><span class="btn-label">{i18n.t('config.editorSettings')}</span></button>
           {/if}
         {/snippet}
         {#snippet minimizeAction()}
         <button class="session-action" title={i18n.t('config.minimizeEditor')} aria-label={i18n.t('config.minimizeEditor')}
-          onclick={minimize}><Icon name="chevron-down" size={15} /><span class="btn-label">{i18n.t('config.minimizeEditor')}</span></button>
+          onclick={(event) => act(event.currentTarget, 'session-minimize', minimize)}><Icon name="chevron-down" size={15} /><span class="btn-label">{i18n.t('config.minimizeEditor')}</span></button>
         {/snippet}
         {#snippet saveAction()}
           <button class="session-action primary" title={saveLabel} aria-label={saveLabel}
             disabled={session.busy || session.tabs.some((tab) => tab.loading)}
-            onclick={() => void saveAll()}><Icon name="refresh" size={15} /><span class="btn-label">{saveLabel}</span></button>
+            onclick={(event) => act(event.currentTarget, 'session-save-all', saveAll, {}, 'printer')}><Icon name="refresh" size={15} /><span class="btn-label">{saveLabel}</span></button>
         {/snippet}
         {#snippet closeAction()}
         <button class="session-action" title={i18n.t('ft.close')} aria-label={i18n.t('ft.close')}
-          onclick={requestClose}><Icon name="x" size={15} /><span class="btn-label">{i18n.t('ft.close')}</span></button>
+          onclick={(event) => act(event.currentTarget, 'session-close', requestClose)}><Icon name="x" size={15} /><span class="btn-label">{i18n.t('ft.close')}</span></button>
         {/snippet}
         {#if actionsMatrix && hasSettings}
           {@render minimizeAction()}
@@ -250,6 +259,7 @@
   {#if active.kind === 'text'}
     {#key `${printerId}:${active.id}`}
       <TextEditorDialog
+        {actionBridge}
         open={session.expanded}
         embedded
         onRegisterBeforeLeave={(callback) => { beforeLeave = callback; }}
@@ -272,9 +282,9 @@
         onLookupMacro={lookupMacro}
         onMacroSource={macroSource}
         onPeekEdit={editPeek}
-        onPeekSave={async (definition) => {
+        onPeekSave={async (definition, signal) => {
           const tab = session.tabs.find((item) => item.ref.root === 'config' && item.ref.path === definition.path);
-          return tab ? saveConfigSessionTab(api, printerId, tab.id) : false;
+          return tab ? saveConfigSessionTab(api, printerId, tab.id, signal) : false;
         }}
         onMacroNavigate={navigateToMacro}
         onSaveAll={saveAll}
@@ -295,6 +305,7 @@
     {/key}
   {:else}
     <ImageViewerDialog
+      {actionBridge}
       open={session.expanded}
       embedded
       title={active.ref.path.split('/').pop() ?? ''}
@@ -321,13 +332,13 @@
     {#if session.error}<p role="alert">{session.error}</p>{/if}
     <div class="prompt-actions">
       {#if session.tabCloseId}
-        <button disabled={session.busy} onclick={() => void closeConfigSessionTab(api, printerId, session.tabCloseId!, true)}>{i18n.t('ft.save')}</button>
-        <button disabled={session.busy} onclick={() => void closeConfigSessionTab(api, printerId, session.tabCloseId!, false)}>{i18n.t('config.macroDiscard')}</button>
-        <button disabled={session.busy} onclick={() => { session.tabCloseId = null; }}>{i18n.t('common.cancel')}</button>
+        <button disabled={session.busy} onclick={(event) => act(event.currentTarget, 'session-save-close-tab', () => closeConfigSessionTab(api, printerId, session.tabCloseId!, true), {}, 'printer')}>{i18n.t('ft.save')}</button>
+        <button disabled={session.busy} onclick={(event) => act(event.currentTarget, 'session-discard-tab', () => closeConfigSessionTab(api, printerId, session.tabCloseId!, false))}>{i18n.t('config.macroDiscard')}</button>
+        <button disabled={session.busy} onclick={(event) => act(event.currentTarget, 'session-cancel-close-tab', () => { session.tabCloseId = null; })}>{i18n.t('common.cancel')}</button>
       {:else}
-        <button disabled={session.busy} onclick={() => void saveAllConfigSession(api, printerId)}>{saveLabel}</button>
-        <button disabled={session.busy} onclick={() => clearConfigSession(printerId)}>{i18n.t(session.restartAttempt?.files.length || session.moonrakerRestartPending ? 'config.closeWithoutRestart' : 'config.macroDiscard')}</button>
-        <button disabled={session.busy} onclick={() => { session.closePrompt = false; }}>{i18n.t('common.cancel')}</button>
+        <button disabled={session.busy} onclick={(event) => act(event.currentTarget, 'session-save-all', (signal) => saveAllConfigSession(api, printerId, signal), {}, 'printer')}>{saveLabel}</button>
+        <button disabled={session.busy} onclick={(event) => act(event.currentTarget, 'session-discard', () => clearConfigSession(printerId))}>{i18n.t(session.restartAttempt?.files.length || session.moonrakerRestartPending ? 'config.closeWithoutRestart' : 'config.macroDiscard')}</button>
+        <button disabled={session.busy} onclick={(event) => act(event.currentTarget, 'session-cancel-close', () => { session.closePrompt = false; })}>{i18n.t('common.cancel')}</button>
       {/if}
     </div>
   </div>

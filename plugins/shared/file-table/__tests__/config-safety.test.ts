@@ -131,6 +131,23 @@ describe('config backup', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it('does not upload after cancellation while the backup copy is in flight', async () => {
+    const controller = new AbortController();
+    const upload = vi.fn();
+    vi.stubGlobal('fetch', upload);
+    const target = {
+      request: vi.fn(async (method: string) => {
+        // The printer may finish a backup after its originating action is cancelled.
+        if (method === 'server.files.copy') controller.abort();
+      }),
+      httpBaseUrl: 'http://printer', authToken: null,
+    } as unknown as MoonrakerProxyHandle;
+    const ops = createFileOps({ printer: { id: 'p1' }, moonrakerFor: () => target } as unknown as PluginApi);
+    await expect(ops.saveConfigText({ root: 'config', path: 'a.cfg', isDir: false }, 'edited', target, controller.signal))
+      .rejects.toMatchObject({ name: 'AbortError' });
+    expect(upload).not.toHaveBeenCalled();
+  });
+
   it('does not upload when a nested backup directory cannot be created', async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);

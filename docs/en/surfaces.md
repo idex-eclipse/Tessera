@@ -818,6 +818,8 @@ is mounted in a narrow column, so it should lay out by its own width.
 `@core/config` (all `version: 1`; a contribution gets only its own api), since owner version
 `4.0.0`:
 
+Config 5.0.0 sends its built-in file table, editor, image viewer, banner and recovery controls through Plugin API actions. Existing Config shortcut IDs and default combinations are retained. The shared controls use Config's actions only when mounted by Config; replacement extensions still own their own UI.
+
 The built-in Config editor copies each `.cfg` or `.conf` file in Moonraker's `config`
 root to `config/.backup/<relative path>.bak` before saving, creating matching subfolders.
 A failed copy cancels the save; each later save replaces that file's backup. Backups

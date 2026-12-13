@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { runUiAction, type UiActionBridge } from '../action-controls';
   import {
     hexToHsv,
     hsvToHex,
@@ -11,6 +12,7 @@
     onPick,
     i18n,
     layer = 460,
+    actionBridge,
   }: {
     value: string | null;
     /** Optional displayed color when the edited hex omits another channel, such as RGBW white. */
@@ -19,6 +21,8 @@
     i18n: { t: (key: string) => string };
     /** z-index подложки меню; меню на 1 выше. Внутри поповеров чипов (z 1001) нужен слой выше. */
     layer?: number;
+    /** Optional owner action route for the picker chrome. */
+    actionBridge?: UiActionBridge;
   } = $props();
 
   const PRESETS = [
@@ -31,6 +35,10 @@
   // Keep the trigger preview separate from the RGB value edited inside the menu.
   let shownColor = $derived(swatchColor === undefined ? value : swatchColor);
   let btnEl = $state<HTMLButtonElement | null>(null);
+  /** The trigger stays mounted while its popover opens and closes. */
+  function act(id: string, run: () => void, element: Element | null = btnEl): void {
+    runUiAction(actionBridge, element, id, () => run());
+  }
   let pos = $state({ top: 0, start: 0 });
   let menuEl = $state<HTMLDivElement | null>(null);
 
@@ -76,7 +84,7 @@
   });
 
   function onKey(e: KeyboardEvent): void {
-    if (e.key === 'Escape') open = false;
+    if (e.key === 'Escape') act('editor-close-color-picker', () => { open = false; });
   }
 
   $effect(() => {
@@ -188,7 +196,8 @@
     const parsed = hexToHsv(normalized);
     if (parsed) {
       hsv = parsed;
-      onPick(normalized.toLowerCase());
+      // Typing stays native; each valid color change is still owned by the picker action.
+      act('editor-pick-hex', () => onPick(normalized.toLowerCase()));
     }
   }
 
@@ -199,7 +208,7 @@
   class="swatch-btn"
   class:active={open}
   bind:this={btnEl}
-  onclick={toggle}
+  onclick={() => act('editor-toggle-color-picker', toggle)}
   title={i18n.t('cp.color')}
   type="button"
 >
@@ -207,7 +216,7 @@
 </button>
 
 {#if open}
-  <div class="cp-backdrop" style:z-index={layer} onclick={() => (open = false)} role="presentation"></div>
+  <div class="cp-backdrop" style:z-index={layer} onclick={() => act('editor-close-color-picker', () => { open = false; })} role="presentation"></div>
 
   <div class="cp-menu" bind:this={menuEl} style:z-index={layer + 1}
     style:inset-block-start="{pos.top}px" style:inset-inline-start="{pos.start}px">
@@ -216,7 +225,7 @@
       <button
         class="swatch none"
         title={i18n.t('cp.colorReset')}
-        onclick={() => onPick(null)}
+        onclick={() => act('editor-reset-color', () => onPick(null))}
         type="button"
       >
         <span class="slash"></span>
@@ -227,7 +236,7 @@
           class="swatch"
           class:selected={value === hex}
           style:background={hex}
-          onclick={() => onPick(hex)}
+          onclick={() => act('editor-pick-preset', () => onPick(hex))}
           type="button"
         ></button>
       {/each}

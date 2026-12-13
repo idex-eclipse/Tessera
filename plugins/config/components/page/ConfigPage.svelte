@@ -1,6 +1,7 @@
 <script lang="ts">
   import { ExtensionPoint, usePluginApi } from '../../../../plugin-sdk/src/svelte/index';
   import FileTable from '../../../shared/file-table/FileTable.svelte';
+  import { runUiAction } from '../../../shared/action-controls';
   import type { ContextMenuItem } from '../../../shared/context-menu.svelte';
   import type { FileRef } from '../../../shared/file-table/file-ops';
   import { fileCap } from '../../../shared/file-table/file-capabilities';
@@ -8,8 +9,10 @@
   import {
     clearConfigSession, editorSession, openConfigSessionFile, requestConfigSessionTabClose, sessionTabId,
   } from '../../state/editor-session.svelte';
+  import { configActionBridge } from '../../actions';
 
   const api = usePluginApi();
+  const actionBridge = configActionBridge(api);
   const i18n = api.i18n;
 
   /** A late replacement can take over only the unchanged file the user is still viewing. */
@@ -80,7 +83,7 @@
           {#snippet original()}
             <!-- активная панель нужна hotkey Ctrl+F: он фокусирует поиск той таблицы, где работает пользователь -->
             <div class="pane" onpointerdown={() => setActivePane('left')} onfocusin={() => setActivePane('left')}>
-              <FileTable root="config" scope="page:config" mode="simple" showAdd
+              <FileTable root="config" scope="page:config" mode="simple" showAdd {actionBridge}
                 title={i18n.t('config.title')} menuItems={configMenu}
                 onOpenFile={(ref, options) => openConfigSessionFile(api, ref, options)}
                 onHasUnsavedEditor={() => editorSession(api.printer.id).tabs.some((item) => item.content !== item.saved)}
@@ -94,7 +97,7 @@
           {#snippet original()}
             <div class="pane" onpointerdown={() => setActivePane('right')} onfocusin={() => setActivePane('right')}>
               {#key tab}
-                <FileTable root={tab} scope="page:{tab}" mode="simple"
+                <FileTable root={tab} scope="page:{tab}" mode="simple" {actionBridge}
                   title={i18n.t('config.otherTitle')} menuItems={plainMenu}
                   onOpenFile={(ref, options) => openConfigSessionFile(api, ref, options)}
                   onReplaceOpenFile={replaceCleanBuiltInFile}>
@@ -106,7 +109,9 @@
                           class:active={tab === t}
                           role="tab"
                           aria-selected={tab === t}
-                          onclick={() => setTab(t as ConfigTab)}
+                          onclick={(event) => runUiAction(actionBridge, event.currentTarget,
+                            t === 'config_examples' ? 'tab-examples' : `tab-${t}`, () => setTab(t as ConfigTab),
+                            {}, 'printer', `config.hotkeys.${t === 'config_examples' ? 'tabExamples' : t === 'docs' ? 'tabDocs' : 'tabLogs'}`)}
                         >{i18n.t(`config.tab.${t}`)}</button>
                       {/each}
                     </div>

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { usePluginApi } from '../../../plugin-sdk/src/svelte/index';
+  import { runUiAction, type UiActionBridge } from '../action-controls';
 
   import ContextMenu, { type ContextMenuItem } from '../context-menu.svelte';
   import Icon from '../icons/Icon.svelte';
@@ -9,7 +10,7 @@
   import { COLUMNS, PAGE_DEFAULTS, WIDGET_DEFAULTS } from './columns';
   import {
     ensureColumnsLoaded, getCurrentPath, getSearch, getVisibleColumns,
-    getSearchFocusTick, requestRefresh, setNotice, setSearch, setVisibleColumns,
+    getSearchFocusTick, registerSearchField, requestRefresh, setNotice, setSearch, setVisibleColumns,
   } from './file-table-state.svelte';
 
   let {
@@ -20,6 +21,7 @@
     menuEnabled = true,
     printerId,
     onThreeMF = null,  // НОВОЕ
+    actionBridge,
   }: {
     scope: string;
     mode: 'gcode' | 'simple'|'history';
@@ -28,6 +30,8 @@
     menuEnabled?: boolean;
     printerId?: string;
     onThreeMF?: ((file: File) => void) | null;  // НОВОЕ
+    /** The owning plugin may route toolbar commands through its action registry. */
+    actionBridge?: UiActionBridge;
   } = $props();
 
   const api = usePluginApi();
@@ -40,6 +44,13 @@
   let folderInput = $state<HTMLInputElement | null>(null);
   let createFileOpen = $state(false);
   let createDirOpen = $state(false);
+  let toolbarEl = $state<HTMLElement | null>(null);
+
+  /** Keep native file picking while routing the resulting command through the owner. */
+  function act(id: string, run: (signal: AbortSignal | null) => void | Promise<unknown>, params: Record<string, string> = {},
+    target: 'printer' | 'view' = 'view'): void {
+    runUiAction(actionBridge, toolbarEl, id, (_ctx, signal) => run(signal), params, target);
+  }
 
   let search = $derived(getSearch(api, scope, printerId));
 
@@ -59,6 +70,11 @@
     lastFocusTick = tick;
     searchEl?.focus();
     searchEl?.select();
+  });
+  $effect(() => {
+    if (!actionBridge || !searchEl) return;
+    // The active printer can change without remounting this shared toolbar.
+    return registerSearchField(api, scope, printerId ?? api.printer.id);
   });
 
   ensureColumnsLoaded(api, scope, printerId);
@@ -98,42 +114,48 @@
     else if (id === 'create_folder') createDirOpen = true;
   }
 
-  async function onFilesPicked(e: Event): Promise<void> {
+  async function onFilesPicked(e: Event, signal?: AbortSignal | null): Promise<void> {
     const input = e.currentTarget as HTMLInputElement;
     const list = input.files;
     input.value = '';
     if (!list || list.length === 0) return;
+    // Keep every file in one selection on the printer selected when the action began.
+    const selectedOps = createFileOps(api, printerId ?? api.printer.id);
     const dir = getCurrentPath(api, scope, printerId);
     try {
       for (const f of Array.from(list)) {
+        if (signal?.aborted) return;
         // Перехват .3mf файлов — открываем инспектор вместо загрузки
         if (f.name.toLowerCase().endsWith('.3mf') && onThreeMF) {
           onThreeMF(f);
           continue;
         }
-        await ops.upload(root, dir, f);
+        await selectedOps.upload(root, dir, f);
       }
-      setNotice(api, scope, null, printerId);
+      if (!signal?.aborted) setNotice(api, scope, null, printerId);
     } catch (err) {
-      setNotice(api, scope, errText(err), printerId);
+      if (!signal?.aborted) setNotice(api, scope, errText(err), printerId);
     }
   }
 
-  async function onFolderPicked(e: Event): Promise<void> {
+  async function onFolderPicked(e: Event, signal?: AbortSignal | null): Promise<void> {
     const input = e.currentTarget as HTMLInputElement;
     const list = input.files;
     input.value = '';
     if (!list || list.length === 0) return;
+    // A tab switch while uploading a folder must not split it between printers.
+    const selectedOps = createFileOps(api, printerId ?? api.printer.id);
     const base = getCurrentPath(api, scope, printerId);
     try {
       for (const f of Array.from(list)) {
+        if (signal?.aborted) return;
         const rel = (f as File & { webkitRelativePath?: string }).webkitRelativePath ?? f.name;
         const relDir = rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : '';
-        await ops.upload(root, [base, relDir].filter(Boolean).join('/'), f);
+        await selectedOps.upload(root, [base, relDir].filter(Boolean).join('/'), f);
       }
-      setNotice(api, scope, null, printerId);
+      if (!signal?.aborted) setNotice(api, scope, null, printerId);
     } catch (err) {
-      setNotice(api, scope, errText(err), printerId);
+      if (!signal?.aborted) setNotice(api, scope, errText(err), printerId);
     }
   }
 
@@ -153,30 +175,30 @@
   }
 </script>
 
-<svelte:window onclick={() => (columnsOpen = false)} />
+<svelte:window onclick={() => { if (columnsOpen) act('file-close-columns', () => { columnsOpen = false; }); }} />
 
-<div class="ha-wrap" onclick={(e) => e.stopPropagation()}>
+<div class="ha-wrap" bind:this={toolbarEl} onclick={(e) => e.stopPropagation()}>
   <input
     class="ha-search"
     placeholder={i18n.t('ft.search')}
     dir="auto"
     bind:this={searchEl}
     value={search}
-    oninput={(e) => setSearch(api, scope, e.currentTarget.value, printerId)}
+    oninput={(e) => { const value = e.currentTarget.value; act('file-search', () => setSearch(api, scope, value, printerId), { value }); }}
   />
 
-  <button class="icon-btn" title={i18n.t('ft.refresh')} onclick={() => requestRefresh(api, scope, printerId)}>
+  <button class="icon-btn" title={i18n.t('ft.refresh')} onclick={() => act('file-refresh', () => requestRefresh(api, scope, printerId))}>
     <Icon name="refresh" />
   </button>
 
   {#if showAdd && menuEnabled}
-    <button class="icon-btn" title={i18n.t('common.add')} onclick={openAddMenu}>
+    <button class="icon-btn" title={i18n.t('common.add')} onclick={(e) => act('file-open-add', () => openAddMenu(e))}>
       <Icon name="plus" />
     </button>
   {/if}
 
   {#if mode !== 'simple'}
-    <button class="icon-btn" title={i18n.t('ft.columns')} onclick={() => (columnsOpen = !columnsOpen)}>
+    <button class="icon-btn" title={i18n.t('ft.columns')} onclick={() => act('file-toggle-columns', () => { columnsOpen = !columnsOpen; })}>
       <Icon name="columns" />
     </button>
 
@@ -188,7 +210,7 @@
               type="checkbox"
               disabled={col.always}
               checked={visibleKeys.includes(col.key)}
-              onchange={() => toggleColumn(col.key)}
+              onchange={() => act('file-toggle-column', () => toggleColumn(col.key), { column: col.key })}
             />
             {i18n.t(col.labelKey)}
           </label>
@@ -198,14 +220,20 @@
   {/if}
 
   {#if addMenu}
-    <ContextMenu x={addMenu.x} y={addMenu.y} items={addItems} onSelect={onAddSelect} onClose={() => (addMenu = null)} />
+    <ContextMenu x={addMenu.x} y={addMenu.y} items={addItems}
+      onSelect={(id) => act(`file-choose-${id.replaceAll('_', '-')}`, () => onAddSelect(id))}
+      onClose={() => act('file-close-add', () => { addMenu = null; })} />
   {/if}
 
-  <input hidden type="file" multiple bind:this={filesInput} onchange={onFilesPicked} />
-  <input hidden type="file" multiple webkitdirectory bind:this={folderInput} onchange={onFolderPicked} />
+  <input hidden type="file" multiple bind:this={filesInput} onchange={(e) => act('file-upload-files', (signal) => onFilesPicked(e, signal), {}, 'printer')} />
+  <input hidden type="file" multiple webkitdirectory bind:this={folderInput} onchange={(e) => act('file-upload-folder', (signal) => onFolderPicked(e, signal), {}, 'printer')} />
 
-  <PromptDialog open={createFileOpen} title={i18n.t('ft.createFile')} confirmLabel={i18n.t('common.add')} onSubmit={handleCreateFile} onClose={() => (createFileOpen = false)} />
-  <PromptDialog open={createDirOpen} title={i18n.t('ft.createFolder')} confirmLabel={i18n.t('common.add')} onSubmit={handleCreateDir} onClose={() => (createDirOpen = false)} />
+  <PromptDialog open={createFileOpen} title={i18n.t('ft.createFile')} confirmLabel={i18n.t('common.add')}
+    onSubmit={(name) => act('file-create-file', () => handleCreateFile(name), { name }, 'printer')}
+    onClose={() => act('file-cancel-create-file', () => { createFileOpen = false; })} />
+  <PromptDialog open={createDirOpen} title={i18n.t('ft.createFolder')} confirmLabel={i18n.t('common.add')}
+    onSubmit={(name) => act('file-create-folder', () => handleCreateDir(name), { name }, 'printer')}
+    onClose={() => act('file-cancel-create-folder', () => { createDirOpen = false; })} />
 </div>
 
 <style>

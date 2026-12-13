@@ -1,5 +1,6 @@
 <script lang="ts">
   import { usePluginApi } from '../../../plugin-sdk/src/svelte/index';
+  import { runUiAction, type UiActionBridge } from '../action-controls';
 
   import Icon from '../icons/Icon.svelte';
   import Loader from '../loader/Loader.svelte';
@@ -17,6 +18,7 @@
     onSelectTab,
     onCloseTab,
     onClose,
+    actionBridge,
   }: {
     open: boolean;
     title?: string;
@@ -30,12 +32,20 @@
     onSelectTab?: (id: string) => void;
     onCloseTab?: (id: string) => void;
     onClose: () => void;
+    /** Optional owner action route for image commands. */
+    actionBridge?: UiActionBridge;
   } = $props();
 
   const api = usePluginApi();
   const i18n = api.i18n;
 
   let imgEl = $state<HTMLImageElement | null>(null);
+  let viewerEl = $state<HTMLElement | null>(null);
+
+  /** Image gestures use their mounted viewer as the action origin. */
+  function act(id: string, run: () => void | Promise<unknown>, element: Element | null = viewerEl): void {
+    runUiAction(actionBridge, element, id, () => run());
+  }
   let loaded = $state(false);
   let failed = $state(false);
 
@@ -78,7 +88,7 @@
   function onWheel(e: WheelEvent): void {
     if (!loaded || failed) return;
     e.preventDefault();
-    zoomBy(e.deltaY < 0 ? 1.1 : 1 / 1.1);
+    act(e.deltaY < 0 ? 'image-zoom-in' : 'image-zoom-out', () => zoomBy(e.deltaY < 0 ? 1.1 : 1 / 1.1));
   }
 
   function onPointerDown(e: PointerEvent): void {
@@ -102,11 +112,11 @@
 
   function onKey(e: KeyboardEvent): void {
     if (!open) return;
-    if (e.key === 'Escape') onClose();
-    else if (e.key === '+' || e.key === '=') zoomBy(1.25);
-    else if (e.key === '-') zoomBy(1 / 1.25);
-    else if (e.key === '0') fit();
-    else if (e.key === '1') actual();
+    if (e.key === 'Escape') act('image-close', onClose);
+    else if (e.key === '+' || e.key === '=') act('image-zoom-in', () => zoomBy(1.25));
+    else if (e.key === '-') act('image-zoom-out', () => zoomBy(1 / 1.25));
+    else if (e.key === '0') act('image-fit', fit);
+    else if (e.key === '1') act('image-actual', actual);
   }
 
   let transform = $derived(
@@ -117,41 +127,41 @@
 <svelte:window onkeydown={onKey} />
 
 {#if open}
-  {#if !embedded}<div class="iv-backdrop" onclick={onClose} role="presentation"></div>{/if}
+  {#if !embedded}<div class="iv-backdrop" onclick={() => act('image-close', onClose)} role="presentation"></div>{/if}
 
-  <div class="iv" class:embedded role={embedded ? undefined : 'dialog'} aria-modal={embedded ? undefined : 'true'}>
+  <div class="iv" class:embedded bind:this={viewerEl} role={embedded ? undefined : 'dialog'} aria-modal={embedded ? undefined : 'true'}>
     <div class="iv-head">
       <span class="iv-title" title={title}>{title}</span>
 
       <div class="iv-actions">
-        <button class="iv-btn" title={i18n.t('ft.imgZoomOut')} onclick={() => zoomBy(1 / 1.25)}>
+        <button class="iv-btn" title={i18n.t('ft.imgZoomOut')} onclick={(event) => act('image-zoom-out', () => zoomBy(1 / 1.25), event.currentTarget)}>
           <Icon name="zoom-out" size={15} />
         </button>
         <span class="iv-zoom">{Math.round(zoom * 100)}%</span>
-        <button class="iv-btn" title={i18n.t('ft.imgZoomIn')} onclick={() => zoomBy(1.25)}>
+        <button class="iv-btn" title={i18n.t('ft.imgZoomIn')} onclick={(event) => act('image-zoom-in', () => zoomBy(1.25), event.currentTarget)}>
           <Icon name="zoom-in" size={15} />
         </button>
-        <button class="iv-btn" title={i18n.t('ft.imgFit')} onclick={fit}>
+        <button class="iv-btn" title={i18n.t('ft.imgFit')} onclick={(event) => act('image-fit', fit, event.currentTarget)}>
           <Icon name="maximize" size={15} />
         </button>
-        <button class="iv-btn iv-btn-text" title={i18n.t('ft.imgActual')} onclick={actual}>
+        <button class="iv-btn iv-btn-text" title={i18n.t('ft.imgActual')} onclick={(event) => act('image-actual', actual, event.currentTarget)}>
           1:1
         </button>
 
         {#if onDownload}
-          <button class="iv-btn" title={i18n.t('ft.imgDownload')} onclick={onDownload}>
+          <button class="iv-btn" title={i18n.t('ft.imgDownload')} onclick={(event) => act('image-download', onDownload, event.currentTarget)}>
             <Icon name="download" size={15} />
           </button>
         {/if}
 
         {#if !embedded && onMinimize}
           <button class="iv-btn" title={i18n.t('config.minimizeEditor')}
-            aria-label={i18n.t('config.minimizeEditor')} onclick={onMinimize}>
+            aria-label={i18n.t('config.minimizeEditor')} onclick={(event) => act('image-minimize', onMinimize, event.currentTarget)}>
             <Icon name="chevron-down" size={15} />
           </button>
         {/if}
 
-        {#if !embedded}<button class="iv-btn" title={i18n.t('ft.imgClose')} onclick={onClose}>
+        {#if !embedded}<button class="iv-btn" title={i18n.t('ft.imgClose')} onclick={(event) => act('image-close', onClose, event.currentTarget)}>
           <Icon name="x" size={15} />
         </button>{/if}
       </div>
@@ -163,9 +173,9 @@
         {#each tabs as tab (tab.id)}
           <div class="iv-tab" class:active={tab.id === activeTabId} role="presentation">
             <button role="tab" aria-selected={tab.id === activeTabId} title={tab.path}
-              onclick={() => onSelectTab?.(tab.id)}><span dir="ltr">{tab.path}</span>{#if tab.dirty} •{/if}</button>
+              onclick={(event) => act('image-select-tab', () => onSelectTab?.(tab.id), event.currentTarget)}><span dir="ltr">{tab.path}</span>{#if tab.dirty} •{/if}</button>
             <button aria-label={i18n.t('config.closeTab', { file: tab.path })}
-              onclick={() => onCloseTab?.(tab.id)}><Icon name="x" size={13} /></button>
+              onclick={(event) => act('image-close-tab', () => onCloseTab?.(tab.id), event.currentTarget)}><Icon name="x" size={13} /></button>
           </div>
         {/each}
       </div>

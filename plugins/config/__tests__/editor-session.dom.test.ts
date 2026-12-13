@@ -1,6 +1,7 @@
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { PluginApi } from '../../../plugin-sdk/src/types';
+import type { ActionContext, ActionDefinition, PluginActionsApi, PluginApi } from '../../../plugin-sdk/src/types';
+import { setupConfigActions } from '../actions';
 import ConfigTestApi from './helpers/ConfigTestApi.svelte';
 import SessionProbe from './helpers/SessionProbe.svelte';
 import { editorSession, editorSessions, openConfigSessionFile } from '../state/editor-session.svelte';
@@ -10,6 +11,29 @@ afterEach(() => {
   document.body.replaceChildren();
   vi.unstubAllGlobals();
 });
+
+/** Give DOM fixtures the same owner action lifecycle as a loaded plugin. */
+function installActions(api: PluginApi): () => void {
+  const definitions = new Map<string, ActionDefinition>();
+  const actions: PluginActionsApi = {
+    register: (definition) => {
+      definitions.set(definition.id, definition);
+      return () => { definitions.delete(definition.id); };
+    },
+    view: () => ({ id: 'fixture', state: () => ({ enabled: true, busy: false }),
+      invoke: async (id, params) => {
+        const definition = definitions.get(id);
+        if (!definition) return 'unavailable';
+        const context: ActionContext = { printerId: api.printer.id, pageId: 'config', viewId: 'fixture', params: params ?? {} };
+        if (definition.isEnabled && !definition.isEnabled(context)) return 'unavailable';
+        await definition.execute(context, new AbortController().signal);
+        return 'done';
+      } }),
+    invalidate: () => {}, onChange: () => () => {},
+  };
+  Object.defineProperty(api, 'actions', { value: actions, configurable: true });
+  return setupConfigActions(api);
+}
 
 describe('Config editor banner mount', () => {
   it('reads an absent session during rendering, then reacts when a file is opened', async () => {
@@ -96,6 +120,7 @@ describe('Config editor banner mount', () => {
       onPrinterChange: () => () => {}, onPrintersChange: () => () => {},
       extensions: { list: () => [], onChange: () => () => {} },
     } as unknown as PluginApi;
+    const stopActions = installActions(api);
     vi.stubGlobal('fetch', async (input: RequestInfo | URL) => new Response(
       String(input).includes('moonraker.conf') ? 'moonraker settings' : 'hello editor', { status: 200 },
     ));
@@ -198,6 +223,7 @@ describe('Config editor banner mount', () => {
     strip.dispatchEvent(new WheelEvent('wheel', { deltaY: 80, bubbles: true, cancelable: true }));
     expect(offset).toBe(-80);
     await unmount(component);
+    stopActions();
     await unmount(banner);
   });
 });

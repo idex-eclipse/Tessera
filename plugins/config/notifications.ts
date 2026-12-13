@@ -20,7 +20,7 @@ export function notifyConfigRestartFailure(api: PluginApi, printerId: string, at
       : api.i18n.t('config.restartFailedNotice', { file: attempt.file.path }),
     actions: [
       { element: 'mpu-config-notification-page-action', params: {
-        printerId, pageId: 'config', labelKey: 'config.restartOpenConfig',
+        printerId, pageId: 'config', labelKey: 'config.restartOpenConfig', actionId: 'open-config',
       } },
       ...(attempt.backup ? [{ element: 'mpu-config-restart-restore-action', params: {
         printerId, attemptId: attempt.id,

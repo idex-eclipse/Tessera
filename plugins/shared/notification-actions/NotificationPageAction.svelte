@@ -22,7 +22,11 @@
 </script>
 
 {#if label && params.printerId && params.pageId}
-  <button class="notification-page-action" onclick={openPage}>{label}</button>
+  <button class="notification-page-action" onclick={(event) => {
+    // Action-enabled owners use the notification surface's fixed printer target.
+    if (params.actionId) void api.actions.view(event.currentTarget).invoke(params.actionId);
+    else openPage();
+  }}>{label}</button>
 {/if}
 
 <style>

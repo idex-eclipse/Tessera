@@ -185,7 +185,7 @@ function moonrakerConfig(tab: ConfigSessionTab): boolean {
 }
 
 /** Save one tab through the normal backup path without losing edits made during upload. */
-export async function saveConfigSessionTab(api: PluginApi, printerId: string, id: string): Promise<boolean> {
+export async function saveConfigSessionTab(api: PluginApi, printerId: string, id: string, signal?: AbortSignal | null): Promise<boolean> {
   const session = editorSessions[printerId];
   if (!session) return false;
   const tab = session.tabs.find((item) => item.id === id);
@@ -194,16 +194,19 @@ export async function saveConfigSessionTab(api: PluginApi, printerId: string, id
   session.busy = true;
   const submitted = tab.content;
   try {
+    if (signal?.aborted) return false;
     const ops = createFileOps(api);
     const target = api.moonrakerFor(printerId);
-    if (configBackupRef(tab.ref)) await ops.saveConfigText(tab.ref, submitted, target);
+    if (configBackupRef(tab.ref)) await ops.saveConfigText(tab.ref, submitted, target, signal);
     else await ops.saveText(tab.ref, submitted, target);
     tab.saved = submitted;
     // A single-file save writes the config without dispatching a Klipper restart.
     if (klipperConfig(tab)) configRestartMonitor(printerId, target).markRestartNeeded();
+    if (signal?.aborted) return false;
     session.error = null;
     return tab.content === submitted;
   } catch (error) {
+    if (signal?.aborted) return false;
     session.error = sessionErrorText(api, error);
     return false;
   } finally {
@@ -228,7 +231,7 @@ export async function closeConfigSessionTab(api: PluginApi, printerId: string, i
 }
 
 /** Save all changed files, then dispatch only the restart required by changed config files. */
-export async function saveAllConfigSession(api: PluginApi, printerId: string): Promise<boolean> {
+export async function saveAllConfigSession(api: PluginApi, printerId: string, signal?: AbortSignal | null): Promise<boolean> {
   const session = editorSessions[printerId];
   if (!session) return false;
   if (session.busy || session.tabs.some((tab) => tab.loading)) return false;
@@ -238,12 +241,20 @@ export async function saveAllConfigSession(api: PluginApi, printerId: string): P
   const moonrakerTabs = pending.filter(moonrakerConfig);
   const target = api.moonrakerFor(printerId);
   const ops = createFileOps(api);
+  // A cancelled generation may finish an in-flight upload, but must not start another write or restart.
+  const cancelled = (): boolean => {
+    if (!signal?.aborted) return false;
+    if (!session.restartAttempt?.files.length) session.restartAttempt = undefined;
+    return true;
+  };
+  if (cancelled()) return false;
   session.busy = true;
   try {
     // An incomplete batch keeps its original attempt copies until all files are saved.
     let attempt = session.restartAttempt;
     if (klipperTabs.length || attempt) {
       const state = await readConfigRestartState(target);
+      if (cancelled()) return false;
       if (!attempt) {
         attempt = { id: newRestartAttemptId(), state, backups: {}, files: [] };
         session.restartAttempt = attempt;
@@ -253,6 +264,7 @@ export async function saveAllConfigSession(api: PluginApi, printerId: string): P
       // Make every new attempt copy before the first upload in this batch.
       try {
         for (const tab of klipperTabs) {
+          if (cancelled()) return false;
           if (Object.hasOwn(attempt.backups, tab.id)) continue;
           attempt.backups[tab.id] = state === 'ready'
             ? await ops.createRestartAttemptBackup(tab.ref, attempt.id, target) : null;
@@ -262,28 +274,33 @@ export async function saveAllConfigSession(api: PluginApi, printerId: string): P
         throw error;
       }
       for (const tab of klipperTabs) {
+        if (cancelled()) return false;
         const submitted = tab.content;
-        await ops.saveConfigText(tab.ref, submitted, target);
+        await ops.saveConfigText(tab.ref, submitted, target, signal);
         tab.saved = submitted;
         // Keep a partial batch visible in Fleet even if a later upload fails.
         configRestartMonitor(printerId, target).markRestartNeeded();
         const existing = attempt.files.find((file) => file.file.path === tab.ref.path);
         if (existing) existing.text = submitted;
         else attempt.files.push({ file: tab.ref, backup: attempt.backups[tab.id] ?? null, text: submitted });
+        if (cancelled()) return false;
       }
     }
     for (const tab of pending.filter((item) => !klipperConfig(item))) {
+      if (cancelled()) return false;
       const submitted = tab.content;
-      if (configBackupRef(tab.ref)) await ops.saveConfigText(tab.ref, submitted, target);
+      if (configBackupRef(tab.ref)) await ops.saveConfigText(tab.ref, submitted, target, signal);
       else await ops.saveText(tab.ref, submitted, target);
       tab.saved = submitted;
       if (moonrakerConfig(tab)) session.moonrakerRestartPending = true;
+      if (cancelled()) return false;
     }
     if (session.tabs.some((tab) => tab.content !== tab.saved)) {
       session.error = api.i18n.t('config.restartEditedDuringSave');
       return false;
     }
     session.error = null;
+    if (cancelled()) return false;
     if (attempt?.files.length) {
       const primary = attempt.files[0]!;
       const monitor = configRestartMonitor(printerId, target);
@@ -299,6 +316,7 @@ export async function saveAllConfigSession(api: PluginApi, printerId: string): P
     clearConfigSession(printerId);
     return true;
   } catch (error) {
+    if (signal?.aborted) { cancelled(); return false; }
     session.error = sessionErrorText(api, error);
     return false;
   } finally {

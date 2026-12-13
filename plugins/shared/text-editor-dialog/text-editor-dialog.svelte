@@ -3,6 +3,7 @@
   import type { EditorView } from '@codemirror/view';
   import type { ExtensionRef } from '../../../plugin-sdk/src/types';
   import { usePluginApi } from '../../../plugin-sdk/src/svelte/index';
+  import { runUiAction, type UiActionBridge } from '../action-controls';
 
   import { useKlippyState } from '../klippy-state/use-klippy-state.svelte.ts';
   import type { KlippyState } from '../klippy-state/use-klippy-state.svelte.ts';
@@ -110,6 +111,7 @@
     onRegisterSettings,
     onSettingsOpenChange,
     onClose,
+    actionBridge,
   }: {
     open: boolean;
     title: string;
@@ -129,7 +131,7 @@
     onLookupMacro?: (name: string) => Promise<MacroDefinition[]>;
     onMacroSource?: (path: string) => string | null;
     onPeekEdit?: (definition: MacroDefinition, section: string) => void;
-    onPeekSave?: (definition: MacroDefinition) => Promise<boolean>;
+    onPeekSave?: (definition: MacroDefinition, signal?: AbortSignal | null) => Promise<boolean>;
     onMacroNavigate?: (definition: MacroDefinition) => Promise<void>;
     onSaveAll?: () => Promise<boolean>;
     readonly?: boolean;
@@ -141,7 +143,7 @@
     lang?: 'klipper' | 'plain';
     compareInitially?: boolean;
     loadBackup?: () => Promise<{ text: string; path: string } | null>;
-    onSave: (text: string) => Promise<boolean>;
+    onSave: (text: string, signal?: AbortSignal | null) => Promise<boolean>;
     onSaveRestart?: (text: string, klippyState: KlippyState) => Promise<boolean>;
     onRequestClose?: () => void;
     onMinimize?: () => void;
@@ -150,11 +152,27 @@
     onRegisterSettings?: (callback: ((anchor: HTMLElement) => void) | null) => void;
     onSettingsOpenChange?: (open: boolean) => void;
     onClose: () => void;
+    /** Optional owner action route for discrete editor controls. */
+    actionBridge?: UiActionBridge;
   } = $props();
 
   const api = usePluginApi();
   const i18n = api.i18n;
   const hostManagedHotkeys = api.pluginId === '@core/config';
+  let editorRoot = $state<HTMLElement | null>(null);
+
+  /** A shared editor command uses its owner surface when one supplies actions. */
+  function act(id: string, run: (signal: AbortSignal | null) => void | Promise<unknown>, params: Record<string, string> = {},
+    target: 'printer' | 'view' = 'view'): void {
+    runUiAction(actionBridge, editorRoot, id, (_ctx, signal) => run(signal), params, target);
+  }
+
+  /** Preserve each existing click callback while the owner action tracks its completion. */
+  function click(id: string, handler: (event: MouseEvent, signal: AbortSignal | null) => unknown, event: MouseEvent,
+    params: Record<string, string> = {}): void {
+    runUiAction(actionBridge, editorRoot, id,
+      (_ctx, signal) => Promise.resolve(handler(event, signal)).then(() => {}), params);
+  }
 
   // The keyed dialog starts with its tab buffer so CodeMirror history is not polluted on mount.
   const initialText = () => content.replace(/\r\n?/g, '\n');
@@ -375,7 +393,7 @@
   $effect(() => {
     if (!open || !hostManagedHotkeys) return;
     // The host owns effective combinations; the mounted dialog only exposes actions.
-    return registerEditorHotkeys(api.pluginId, performEditorHotkey);
+    return registerEditorHotkeys(api.pluginId, performEditorHotkey, canPerformEditorHotkey);
   });
   let localMacros = $derived(scanLocalMacros(snapshot));
   let catalog = $derived(mergeLocalMacros(getCatalog(api.printer.id), localMacros));
@@ -1043,12 +1061,12 @@
     if (suggestTimer) clearTimeout(suggestTimer);
   });
 
-  async function save(): Promise<void> {
+  async function save(signal?: AbortSignal | null): Promise<void> {
     if (savePending || saving) return;
     savePending = true;
     const submitted = text;
     try {
-      if (await onSave(submitted)) {
+      if (await onSave(submitted, signal)) {
         if (text === submitted) dirty = false;
         // A successful save replaces the backup; refresh the visible comparison baseline.
         if (compareMode && loadBackup) {
@@ -1079,8 +1097,21 @@
 
   const INDENT = '    '; // 4 пробела
 
+  /** Keep action availability aligned with the editor command's actual preconditions. */
+  function canPerformEditorHotkey(action: EditorHotkeyAction): boolean {
+    if (action === 'find' || action === 'close') return true;
+    if (action === 'replace') return !readonly;
+    if (action === 'save') return !readonly && !savePending && !saving && (currentDirty || Boolean(peek));
+    if (action === 'help') {
+      const position = cmView?.state.selection.main.head ?? inputEl?.selectionStart;
+      return helpEnabled && position !== undefined && Boolean(sectionAbove(text, position));
+    }
+    if (!useCodeMirror || !cmView) return false;
+    return canCodeMirrorGesture(cmView.state.selection.main.head, action);
+  }
+
   /** Execute an editor command after the host has resolved the user's effective binding. */
-  function performEditorHotkey(action: EditorHotkeyAction, event?: KeyboardEvent): void {
+  function performEditorHotkey(action: EditorHotkeyAction, event?: KeyboardEvent, signal?: AbortSignal): void | Promise<void> {
     if (action === 'find') { openSearch(false); return; }
     if (action === 'replace') { if (!readonly) openSearch(true); return; }
     if (action === 'save') {
@@ -1088,7 +1119,7 @@
       const insidePeek = event?.composedPath().some((node) => node instanceof HTMLElement && node.classList.contains('cm-peek'))
         ?? Boolean((document.activeElement as HTMLElement | null)?.closest('.cm-peek'));
       if (peek && insidePeek) { peek.onSave(); return; }
-      if (currentDirty) void save();
+      if (currentDirty) return save(signal);
       return;
     }
     if (action === 'help') {
@@ -1414,11 +1445,12 @@
       return true;
     }
     if (key === 'Enter' || key === 'Tab') {
-      acceptSuggestion(suggestions[selectedIdx]!);
+      const suggestion = suggestions[selectedIdx]!;
+      act('editor-accept-suggestion', () => acceptSuggestion(suggestion));
       return true;
     }
     if (key === 'Escape') {
-      closeSuggestions();
+      act('editor-close-suggestions', closeSuggestions);
       return true;
     }
     return false;
@@ -1549,6 +1581,22 @@
     return false;
   }
 
+  /** Check gesture availability before CodeMirror decides whether to consume the browser event. */
+  function canCodeMirrorGesture(position: number, kind: 'peek' | 'open'): boolean {
+    if (macroCallAt(text, position, new Set(macroNames)) && onLookupMacro) return true;
+    if (kind === 'open') return false;
+    if (sectionInsideAt(text, position) && helpEnabled && cmView) return true;
+    const word = wordAt(position);
+    return Boolean(word && findDeclaration(word) != null);
+  }
+
+  /** Preserve CodeMirror's synchronous handled result while invoking the owner operation. */
+  function codeMirrorGesture(position: number, kind: 'peek' | 'open'): boolean {
+    if (!canCodeMirrorGesture(position, kind)) return false;
+    act(kind === 'peek' ? 'editor-peek' : 'editor-open-macro', () => { onCodeMirrorGesture(position, kind); });
+    return true;
+  }
+
   /** A peek is a block decoration; its edits remain in the target file's session buffer. */
   async function chooseMacro(definition: MacroDefinition, kind: 'peek' | 'open', lineEnd: number): Promise<void> {
     candidateChoice = null;
@@ -1581,18 +1629,21 @@
         // One commit on blur keeps the nested editor mounted and creates one undo step.
         pendingPeekText = updated;
       },
-      onSave: () => {
+      onSave: () => act('editor-peek-save', async (signal) => {
         commitPeek();
-        if (definition.path === filePath) void save();
-        else void onPeekSave?.(definition).then((saved) => {
-          if (!saved) macroLookupError = i18n.t('config.macroFileError');
-        }).catch(() => { macroLookupError = i18n.t('config.macroFileError'); });
-      },
-      onOpen: () => {
+        if (definition.path === filePath) { await save(signal); return; }
+        try {
+          const saved = await onPeekSave?.(definition, signal);
+          if (saved === false && !signal?.aborted) macroLookupError = i18n.t('config.macroFileError');
+        } catch {
+          if (!signal?.aborted) macroLookupError = i18n.t('config.macroFileError');
+        }
+      }, {}, 'printer'),
+      onOpen: () => act('editor-peek-open', () => {
         commitPeek();
         void onMacroNavigate?.(definition).catch(() => { macroLookupError = i18n.t('config.macroFileError'); });
-      },
-      onClose: () => { commitPeek(); peek = null; requestAnimationFrame(() => cmView?.focus()); },
+      }),
+      onClose: () => act('editor-peek-close', () => { commitPeek(); peek = null; requestAnimationFrame(() => cmView?.focus()); }),
       onCommit: commitPeek,
       onAttach: (sync) => { syncPeekSection = sync; },
     };
@@ -1621,6 +1672,7 @@
 {#if open}
   <div
     class="editor-overlay"
+    bind:this={editorRoot}
     class:narrow
     class:embedded
     data-hotkey-editor-owner={api.pluginId}
@@ -1645,7 +1697,7 @@
             class:active={colorsOpen}
             title={i18n.t('ft.hl.title')}
             aria-label={i18n.t('ft.hl.title')}
-            onclick={(event) => toggleColors(event.currentTarget)}
+            onclick={(event) => click('editor-toggle-colors', (event) => toggleColors(event.currentTarget as HTMLElement), event)}
           >
             <Icon name="settings" size={15} />
             {#if !narrow}<span class="btn-label">{i18n.t('ft.lbl.colors')}</span>{/if}
@@ -1653,7 +1705,7 @@
           {/if}
 
           {#if colorsOpen}
-            <div class="hl-backdrop" onclick={() => (colorsOpen = false)} role="presentation"></div>
+            <div class="hl-backdrop" onclick={(event) => click('editor-close-colors', () => (colorsOpen = false), event)} role="presentation"></div>
             <div class="hl-popover" dir={uiDir} style:inset-block-start={`${colorsPosition.top}px`}
               style:inset-inline-start={`${colorsPosition.start}px`}
               style:max-block-size={`calc(100dvh - ${colorsPosition.top + 8}px)`}>
@@ -1661,7 +1713,7 @@
                 <span class="hl-title">
                   {i18n.t('ft.hl.title')} · {i18n.t(hostTheme === 'dark' ? 'ft.hl.themeDark' : 'ft.hl.themeLight')}
                 </span>
-                <button class="sb-btn text" onclick={() => resetTheme(hostTheme)}>
+                <button class="sb-btn text" onclick={(event) => click('editor-reset-colors', () => resetTheme(hostTheme), event)}>
                   {i18n.t('ft.hl.resetAll')}
                 </button>
               </div>
@@ -1674,8 +1726,9 @@
                     <span class="hl-hex">{effectiveColor(hostTheme, overrides, key)}</span>
                     <ColorPickerMenu
                       value={effectiveColor(hostTheme, overrides, key)}
-                      onPick={(hex) => pickColor(key, hex)}
+                      onPick={(hex) => act('editor-pick-color', () => pickColor(key, hex), { colorToken: key, color: hex ?? '' })}
                       i18n={pickerI18n}
+                      {actionBridge}
                     />
                   </div>
                 {/each}
@@ -1690,14 +1743,14 @@
             class:active={devicesOpen}
             title={i18n.t('ft.dev.title')}
             aria-label={i18n.t('ft.dev.title')}
-            onclick={(event) => toggleDevices(event.currentTarget)}
+            onclick={(event) => click('editor-toggle-devices', (event) => toggleDevices(event.currentTarget as HTMLElement), event)}
           >
             <Icon name="plug" size={15} />
             {#if !narrow}<span class="btn-label">{i18n.t('ft.lbl.devices')}</span>{/if}
           </button>
 
           {#if devicesOpen}
-            <div class="hl-backdrop" onclick={closeDevices} role="presentation"></div>
+            <div class="hl-backdrop" onclick={(event) => click('editor-close-devices', closeDevices, event)} role="presentation"></div>
             <div class="hl-popover dev-popover" dir={uiDir} style:inset-block-start={`${devicesPosition.top}px`}
               style:inset-inline-start={`${devicesPosition.start}px`}
               style:max-block-size={`calc(100dvh - ${devicesPosition.top + 8}px)`}>
@@ -1707,7 +1760,7 @@
                   class="sb-btn"
                   title={i18n.t('ft.dev.refresh')}
                   disabled={devTab === 'canbus' && !canInterfaceOk}
-                  onclick={() => loadTab(devTab)}
+                  onclick={(event) => click('editor-reload-devices', () => loadTab(devTab), event)}
                 >
                   <Icon name="refresh" size={14} />
                 </button>
@@ -1720,7 +1773,7 @@
                     class:active={devTab === kind}
                     role="tab"
                     aria-selected={devTab === kind}
-                    onclick={() => selectDevTab(kind)}
+                    onclick={(event) => click('editor-select-device-tab', () => selectDevTab(kind), event)}
                   >
                     {i18n.t(`ft.dev.tab.${kind}`)}{devState[kind].status === 'ready'
                       ? ` (${devState[kind].cards.length})`
@@ -1740,14 +1793,14 @@
                     spellcheck="false"
                     onkeydown={(e) => {
                       e.stopPropagation();
-                      if (e.key === 'Escape') closeDevices();
-                      else if (e.key === 'Enter' && canInterfaceOk) loadTab('canbus');
+                      if (e.key === 'Escape') act('editor-close-devices', closeDevices);
+                      else if (e.key === 'Enter' && canInterfaceOk) act('editor-load-canbus', () => loadTab('canbus'));
                     }}
                   />
                   <button
                     class="btn"
                     disabled={!canInterfaceOk || devState.canbus.status === 'loading'}
-                    onclick={() => loadTab('canbus')}
+                    onclick={(event) => click('editor-load-canbus', () => loadTab('canbus'), event)}
                   >
                     {i18n.t('ft.dev.scan')}
                   </button>
@@ -1778,7 +1831,7 @@
                               class="sb-btn"
                               class:ok={copiedKey === fk}
                               title={i18n.t(copiedKey === fk ? 'ft.dev.copied' : 'ft.dev.copy')}
-                              onclick={() => copyValue(fk, f.value)}
+                              onclick={(event) => click('editor-copy-device', () => copyValue(fk, f.value), event)}
                             >
                               {#if copiedKey === fk}✓{:else}<Icon name="copy" size={13} />{/if}
                             </button>
@@ -1786,7 +1839,7 @@
                               <button
                                 class="sb-btn"
                                 title={i18n.t('ft.dev.insert')}
-                                onclick={() => insertDeviceValue(f.value)}
+                                onclick={(event) => click('editor-insert-device', () => insertDeviceValue(f.value), event)}
                               >
                                 <Icon name="playlist-plus" size={13} />
                               </button>
@@ -1810,7 +1863,7 @@
                     {#if devState[devTab].status === 'error' && devState[devTab].error}
                       <span class="dev-err" dir="ltr">{devState[devTab].error}</span>
                     {/if}
-                    <button class="btn" onclick={() => loadTab(devTab)}>{i18n.t('ft.dev.retry')}</button>
+                    <button class="btn" onclick={(event) => click('editor-retry-devices', () => loadTab(devTab), event)}>{i18n.t('ft.dev.retry')}</button>
                   </div>
                 {/if}
               </div>
@@ -1823,7 +1876,7 @@
           class:active={tocVisible}
           title={i18n.t('ft.toc')}
           aria-label={i18n.t('ft.toc')}
-          onclick={toggleToc}
+          onclick={(event) => click('editor-toggle-contents', toggleToc, event)}
         >
           <Icon name="rows" size={15} />
           {#if !narrow}<span class="btn-label">{i18n.t('ft.toc')}</span>{/if}
@@ -1831,19 +1884,19 @@
         {#if useCodeMirror && !readonly && builderActions.length > 0}
           <!-- The icon stays accessible when labels collapse on narrow viewports. -->
           <button class="btn icon" title={i18n.t('config.macroBuilder')} aria-label={i18n.t('config.macroBuilder')}
-            disabled={loading || !cmView} onclick={openMacroBuilder}>
+            disabled={loading || !cmView} onclick={(event) => click('editor-open-builder', openMacroBuilder, event)}>
             <Icon name="kind-macro" size={15} />
             {#if !narrow}<span class="btn-label">{i18n.t('config.macroBuilder')}</span>{/if}
           </button>
         {/if}
         {#if useCodeMirror}
           <button class="btn icon" title={i18n.t('config.macroPeek')} aria-label={i18n.t('config.macroPeek')}
-            onclick={() => cmView && onCodeMirrorGesture(cmView.state.selection.main.head, 'peek')}>
+            onclick={(event) => click('editor-peek', () => cmView && onCodeMirrorGesture(cmView.state.selection.main.head, 'peek'), event)}>
             <Icon name="kind-macro" size={15} />
             {#if !narrow}<span class="btn-label">{i18n.t('config.macroPeek')}</span>{/if}
           </button>
           <button class="btn icon" title={i18n.t('config.macroOpenFile')} aria-label={i18n.t('config.macroOpenFile')}
-            onclick={() => cmView && onCodeMirrorGesture(cmView.state.selection.main.head, 'open')}>
+            onclick={(event) => click('editor-open-macro', () => cmView && onCodeMirrorGesture(cmView.state.selection.main.head, 'open'), event)}>
             <Icon name="file" size={15} />
             {#if !narrow}<span class="btn-label">{i18n.t('config.macroOpenFile')}</span>{/if}
           </button>
@@ -1855,7 +1908,7 @@
         class:active={searchOpen}
         title={i18n.t('ft.lbl.search')}
         aria-label={i18n.t('ft.lbl.search')}
-        onclick={() => (searchOpen ? closeSearch() : openSearch(false))}
+        onclick={(event) => click('editor-toggle-search', () => (searchOpen ? closeSearch() : openSearch(false)), event)}
       >
         <Icon name="search" size={15} />
         {#if !narrow}<span class="btn-label">{i18n.t('ft.lbl.search')}</span>{/if}
@@ -1868,7 +1921,7 @@
           title={i18n.t(compareMode ? 'config.exitCompare' : 'config.compareBackup')}
           aria-label={i18n.t(compareMode ? 'config.exitCompare' : 'config.compareBackup')}
           aria-pressed={compareMode}
-          onclick={() => void toggleCompare()}
+          onclick={(event) => click('editor-toggle-compare', () => toggleCompare(), event)}
         >
           <Icon name="columns" size={15} />
           {#if !narrow}<span class="btn-label">{i18n.t(compareMode ? 'config.exitCompare' : 'config.compareBackup')}</span>{/if}
@@ -1879,7 +1932,7 @@
             title={i18n.t('config.restoreBackup')}
             aria-label={i18n.t('config.restoreBackup')}
             disabled={saving || savePending || text === compareBackup.text}
-            onclick={restoreBackupToBuffer}
+            onclick={(event) => click('editor-restore-backup', restoreBackupToBuffer, event)}
           >
             <Icon name="refresh" size={15} />
             {#if !narrow}<span class="btn-label">{i18n.t('config.restoreBackup')}</span>{/if}
@@ -1898,7 +1951,7 @@
           title={i18n.t('ft.save')}
           aria-label={i18n.t('ft.save')}
           disabled={loading || saving || savePending || !currentDirty}
-          onclick={() => void save()}
+          onclick={(event) => click('editor-save', (_event, signal) => save(signal), event)}
         >
           <Icon name="save" size={15} />
           {#if !narrow}<span class="btn-label">{i18n.t('ft.save')}</span>{/if}
@@ -1911,7 +1964,7 @@
             title={actionLabel}
             aria-label={actionLabel}
             disabled={loading || saving || savePending || !(hasPendingSave || (tabs.length ? tabs.some((tab) => tab.dirty) : currentDirty))}
-            onclick={() => void saveRestart()}
+            onclick={(event) => click('editor-save-restart', () => saveRestart(), event)}
           >
             <Icon name="refresh" size={15} />
             {#if !narrow}<span class="btn-label">{actionLabel}</span>{/if}
@@ -1921,7 +1974,7 @@
       {#if !embedded && onMinimize}
         <button class="btn minimize-action" title={i18n.t('config.minimizeEditor')}
           aria-label={i18n.t('config.minimizeEditor')}
-          onclick={() => { peek?.onCommit?.(); onMinimize?.(); }}>
+          onclick={(event) => click('editor-minimize', () => { peek?.onCommit?.(); onMinimize?.(); }, event)}>
           <Icon name="chevron-down" size={15} />
           {#if !narrow}<span class="btn-label">{i18n.t('config.minimizeEditor')}</span>{/if}
         </button>
@@ -1930,7 +1983,7 @@
         class="btn close-action"
         title={i18n.t('ft.close')}
         aria-label={i18n.t('ft.close')}
-        onclick={requestClose}
+        onclick={(event) => click('editor-close-dialog', requestClose, event)}
       >
         <Icon name="x" size={15} />
         {#if !narrow}<span class="btn-label">{i18n.t('ft.close')}</span>{/if}
@@ -1945,13 +1998,13 @@
           <!-- The tab label and close action are siblings so both remain valid buttons. -->
           <div class="editor-tab" class:active={(tab.id ?? tab.path) === (activeTabId ?? filePath)} role="presentation">
             <button class="editor-tab-label" role="tab" aria-selected={(tab.id ?? tab.path) === (activeTabId ?? filePath)}
-              title={tab.path} onclick={() => { peek?.onCommit?.(); onSelectTab?.(tab.id ?? tab.path); }}>
+              title={tab.path} onclick={(event) => click('editor-select-tab', () => { peek?.onCommit?.(); onSelectTab?.(tab.id ?? tab.path); }, event, { tab: tab.id ?? tab.path })}>
               <span dir="ltr">{tab.path}</span>{#if tab.dirty}<span aria-hidden="true"> •</span>{/if}
             </button>
             <button class="editor-tab-close" title={i18n.t('config.closeTab', { file: tab.path })}
               aria-label={i18n.t('config.closeTab', { file: tab.path })}
               disabled={saving || savePending || tabCloseBusy}
-              onclick={() => void requestTabClose(tab.id ?? tab.path)}><Icon name="x" size={13} /></button>
+              onclick={(event) => click('editor-close-tab', () => requestTabClose(tab.id ?? tab.path), event, { tab: tab.id ?? tab.path })}><Icon name="x" size={13} /></button>
           </div>
         {/each}
       </div>
@@ -1987,7 +2040,8 @@
                   aria-label={i18n.t('config.applyBackupHunkNumber', { number: index + 1 })}
                   disabled={saving || savePending}
                   style:top="calc(var(--space-md) + {Math.min(hunk.afterStart, lineCount - 1) * 1.5}em - {editorScrollTop}px)"
-                  onclick={() => applyBackupHunk(hunk)}
+                  onclick={(event) => click('editor-apply-backup-hunk', () => applyBackupHunk(hunk), event,
+                    { start: String(hunk.afterStart), end: String(hunk.afterEnd) })}
                 ><Icon name="chevron-right" size={17} /></button>
               {/each}
             </div>
@@ -2008,7 +2062,7 @@
                 compareMarks={currentLineMarks}
                 onChange={(next) => { builderRevision++; text = next; dirty = true; onBufferChange?.(next); scheduleSuggestions(); }}
                 onCursor={() => scheduleSuggestions()}
-                onGesture={onCodeMirrorGesture}
+                onGesture={codeMirrorGesture}
                 onEditorKey={(event) => {
                   if (hostManagedHotkeys) return false;
                   // Other owners keep the modal event inside their editor.
@@ -2025,7 +2079,10 @@
               dir="ltr"
               aria-hidden="true"
               bind:this={preEl}
-              onclick={onPreClick}
+              onclick={(event) => {
+                if (readonly || event.ctrlKey || event.metaKey) act('editor-source-gesture', () => onPreClick(event));
+                else onPreClick(event);
+              }}
               onscroll={(e) => {
                 if (gutterPreEl) gutterPreEl.scrollTop = (e.currentTarget as HTMLElement).scrollTop;
               }}
@@ -2041,7 +2098,11 @@
                 bind:this={inputEl}
                 oninput={onInput}
                 onscroll={(e) => { syncScroll(e); closeSuggestions(); }}
-                onclick={(e) => { onEditorClick(e); onCursorMove(); }}
+                onclick={(e) => {
+                  if (e.ctrlKey || e.metaKey) act('editor-source-gesture', () => onEditorClick(e));
+                  else onEditorClick(e);
+                  onCursorMove();
+                }}
                 onkeyup={onKeyUp}
                 onkeydown={(e) => {
                   if (onSuggestionKey(e.key)) { e.preventDefault(); return; }
@@ -2063,15 +2124,15 @@
                     bind:this={searchInputEl}
                     placeholder={i18n.t('ft.search')}
                     bind:value={query}
-                    oninput={() => { matchIdx = -1; selectedMatchStart = -1; }}
+                    oninput={() => act('editor-search-query', () => { matchIdx = -1; selectedMatchStart = -1; }, { query })}
                     onkeydown={(e) => {
                       e.stopPropagation();
                       if (e.key === 'Escape') {
                         e.preventDefault();
-                        closeSearch();
+                        act('editor-close-search', closeSearch);
                       } else if (e.key === 'Enter') {
                         e.preventDefault();
-                        moveMatch(e.shiftKey ? -1 : 1);
+                        act(e.shiftKey ? 'editor-previous-match' : 'editor-next-match', () => moveMatch(e.shiftKey ? -1 : 1));
                       }
                     }}
                   />
@@ -2082,18 +2143,18 @@
                     class="sb-btn"
                     class:active={caseSensitive}
                     title={i18n.t('ft.caseSensitive')}
-                    onclick={() => {
+                    onclick={(event) => click('editor-toggle-case', () => {
                       caseSensitive = !caseSensitive;
                       matchIdx = -1;
                       selectedMatchStart = -1;
-                    }}
+                    }, event)}
                   >
                     Aa
                   </button>
-                  <button class="sb-btn" title={i18n.t('ft.prevMatch')} onclick={() => moveMatch(-1)}>
+                  <button class="sb-btn" title={i18n.t('ft.prevMatch')} onclick={(event) => click('editor-previous-match', () => moveMatch(-1), event)}>
                     <Icon name="chevron-up" size={14} />
                   </button>
-                  <button class="sb-btn" title={i18n.t('ft.nextMatch')} onclick={() => moveMatch(1)}>
+                  <button class="sb-btn" title={i18n.t('ft.nextMatch')} onclick={(event) => click('editor-next-match', () => moveMatch(1), event)}>
                     <Icon name="chevron-down" size={14} />
                   </button>
                   {#if !readonly}
@@ -2101,12 +2162,12 @@
                       class="sb-btn"
                       class:active={replaceMode}
                       title={i18n.t('ft.replaceToggle')}
-                      onclick={() => (replaceMode = !replaceMode)}
+                      onclick={(event) => click('editor-toggle-replace', () => (replaceMode = !replaceMode), event)}
                     >
                       <Icon name="edit" size={14} />
                     </button>
                   {/if}
-                  <button class="sb-btn" title={i18n.t('ft.closeSearch')} onclick={closeSearch}>
+                  <button class="sb-btn" title={i18n.t('ft.closeSearch')} onclick={(event) => click('editor-close-search', closeSearch, event)}>
                     <Icon name="x" size={14} />
                   </button>
                 </div>
@@ -2122,17 +2183,17 @@
                         e.stopPropagation();
                         if (e.key === 'Escape') {
                           e.preventDefault();
-                          closeSearch();
+                          act('editor-close-search', closeSearch);
                         } else if (e.key === 'Enter') {
                           e.preventDefault();
-                          replaceCurrent();
+                          act('editor-replace-current', replaceCurrent);
                         }
                       }}
                     />
-                    <button class="sb-btn text" onclick={replaceCurrent}>
+                    <button class="sb-btn text" onclick={(event) => click('editor-replace-current', replaceCurrent, event)}>
                       {i18n.t('ft.replaceBtn')}
                     </button>
-                    <button class="sb-btn text" onclick={replaceAll}>
+                    <button class="sb-btn text" onclick={(event) => click('editor-replace-all', replaceAll, event)}>
                       {i18n.t('ft.replaceAll')}
                     </button>
                   </div>
@@ -2144,13 +2205,13 @@
           <!-- оглавление секций конфига -->
           {#if tocVisible && lang === 'klipper'}
             {#if narrow}
-              <div class="toc-backdrop" onclick={() => (tocSheetOpen = false)} role="presentation"></div>
+              <div class="toc-backdrop" onclick={(event) => click('editor-close-contents', () => (tocSheetOpen = false), event)} role="presentation"></div>
             {/if}
             <nav class="toc" class:sheet={narrow} dir={uiDir}>
               <div class="toc-title">{i18n.t('ft.toc')}</div>
               {#each toc as item, i (i)}
                 <div class="toc-row">
-                  <button class="toc-item" title={item.name} onclick={() => onTocPick(item.line)}>
+                  <button class="toc-item" title={item.name} onclick={(event) => click('editor-select-section', () => onTocPick(item.line), event, { line: String(item.line) })}>
                     {item.name}
                   </button>
                   {#if helpEnabled}
@@ -2158,7 +2219,7 @@
                       class="toc-help"
                       title={i18n.t('ft.help.open')}
                       aria-label={i18n.t('ft.help.open')}
-                      onclick={(e) => onTocHelp(e, item.name)}
+                      onclick={(event) => click('editor-section-help', (e) => onTocHelp(e, item.name), event)}
                     >
                       ?
                     </button>
@@ -2183,7 +2244,7 @@
               class="ac-item"
               class:selected={i === selectedIdx}
               onmouseenter={() => (selectedIdx = i)}
-              onclick={() => acceptSuggestion(s)}
+              onclick={(event) => click('editor-accept-suggestion', () => acceptSuggestion(s), event)}
             >
               <span class="ac-kind {s.kind}">{KIND_BADGE[s.kind]}</span>
               <span class="ac-label">{s.label}</span>
@@ -2196,12 +2257,12 @@
         <div class="macro-choices" role="dialog" aria-label={i18n.t('config.macroChoose')} dir={uiDir}>
           <strong>{i18n.t('config.macroChoose')}</strong>
           {#each candidateChoice.candidates as candidate (`${candidate.path}:${candidate.firstLine}`)}
-            <button onclick={() => void chooseMacro(candidate, candidateChoice!.kind, candidateChoice!.lineEnd)}>
+            <button onclick={(event) => click('editor-choose-macro', () => chooseMacro(candidate, candidateChoice!.kind, candidateChoice!.lineEnd), event)}>
               <span dir="ltr">{candidate.path}:{candidate.firstLine}</span>
               {#if !candidate.active}<span>{i18n.t('config.macroInactive')}</span>{/if}
             </button>
           {/each}
-          <button onclick={() => (candidateChoice = null)}>{i18n.t('ft.close')}</button>
+          <button onclick={(event) => click('editor-cancel-macro-choice', () => (candidateChoice = null), event)}>{i18n.t('ft.close')}</button>
         </div>
       {/if}
       {#if macroLookupError}<div class="macro-error" role="alert">{macroLookupError}</div>{/if}
@@ -2210,9 +2271,9 @@
         <div class="close-prompt" role="alertdialog" aria-modal="true" aria-label={i18n.t('config.macroUnsaved')} dir={uiDir}>
           <strong>{i18n.t('config.macroUnsaved')}</strong>
           <div class="close-prompt-actions">
-            <button disabled={closeBusy} onclick={() => void saveAllAndClose()}>{i18n.t('config.macroSaveAll')}</button>
-            <button disabled={closeBusy} onclick={() => { closePrompt = false; onClose(); }}>{i18n.t('config.macroDiscard')}</button>
-            <button disabled={closeBusy} onclick={() => (closePrompt = false)}>{i18n.t('common.cancel')}</button>
+            <button disabled={closeBusy} onclick={(event) => click('editor-save-all-close', () => saveAllAndClose(), event)}>{i18n.t('config.macroSaveAll')}</button>
+            <button disabled={closeBusy} onclick={(event) => click('editor-discard-close', () => { closePrompt = false; onClose(); }, event)}>{i18n.t('config.macroDiscard')}</button>
+            <button disabled={closeBusy} onclick={(event) => click('editor-cancel-close', () => (closePrompt = false), event)}>{i18n.t('common.cancel')}</button>
           </div>
         </div>
       {/if}
@@ -2222,9 +2283,9 @@
           aria-label={i18n.t('config.tabUnsaved', { file: tabClosePrompt })} dir={uiDir}>
           <strong>{i18n.t('config.tabUnsaved', { file: tabClosePrompt })}</strong>
           <div class="close-prompt-actions">
-            <button disabled={tabCloseBusy} onclick={() => tabClosePrompt && void confirmTabClose(tabClosePrompt, true)}>{i18n.t('ft.save')}</button>
-            <button disabled={tabCloseBusy} onclick={() => tabClosePrompt && void confirmTabClose(tabClosePrompt, false)}>{i18n.t('config.macroDiscard')}</button>
-            <button disabled={tabCloseBusy} onclick={() => (tabClosePrompt = null)}>{i18n.t('common.cancel')}</button>
+            <button disabled={tabCloseBusy} onclick={(event) => click('editor-save-close-tab', () => tabClosePrompt ? confirmTabClose(tabClosePrompt, true) : undefined, event)}>{i18n.t('ft.save')}</button>
+            <button disabled={tabCloseBusy} onclick={(event) => click('editor-discard-tab', () => tabClosePrompt ? confirmTabClose(tabClosePrompt, false) : undefined, event)}>{i18n.t('config.macroDiscard')}</button>
+            <button disabled={tabCloseBusy} onclick={(event) => click('editor-cancel-close-tab', () => (tabClosePrompt = null), event)}>{i18n.t('common.cancel')}</button>
           </div>
         </div>
       {/if}
@@ -2238,8 +2299,8 @@
         {narrow}
         dir={uiDir}
         {i18n}
-        onClose={closeHelp}
-        onRetry={() => helpTarget && openHelp(helpTarget.section, helpTarget.anchor)}
+        onClose={() => act('editor-close-help', closeHelp)}
+        onRetry={() => act('editor-retry-help', () => { if (helpTarget) return openHelp(helpTarget.section, helpTarget.anchor); })}
       />
     {/if}
   </div>

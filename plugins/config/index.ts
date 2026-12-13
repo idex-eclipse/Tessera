@@ -14,9 +14,7 @@ export const pageIcons: Record<string, string> = {
 };
 
 export { guardCriticalConfig } from './guards.ts';
-export { hotkeyFindFile, hotkeyTabLogs, hotkeyTabDocs, hotkeyTabExamples, hotkeyOpenConfig,
-  hotkeyEditorReplace, hotkeyEditorSave, hotkeyEditorHelp, hotkeyEditorClose,
-  hotkeyEditorPeek, hotkeyEditorOpenMacro } from './hotkeys.ts';
+export { openConfig, setupConfigActions } from './actions.ts';
 
 defineMpuElement('mpu-config-page', ConfigPage);
 defineMpuElement('mpu-config-restart-notifications', ConfigRestartNotifications);

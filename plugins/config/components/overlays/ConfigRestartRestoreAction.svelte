@@ -1,11 +1,14 @@
 <script lang="ts">
   import { usePluginApi } from '../../../../plugin-sdk/src/svelte/index';
+  import { runUiAction } from '../../../shared/action-controls';
   import { configRestartMonitor } from '../../../shared/file-table/config-restart-monitor';
   import { restoreConfigAttempt } from '../../../shared/file-table/config-restart-recovery';
   import { pageHash } from '../../../shared/page-nav';
+  import { configActionBridge } from '../../actions';
 
   let { params = {} }: { params?: Record<string, string> } = $props();
   const api = usePluginApi();
+  const actionBridge = configActionBridge(api);
   let available = $state(false);
   let busy = $state(false);
   let dialog: HTMLDialogElement;
@@ -24,12 +27,13 @@
   });
 
   /** Use the same backup-first recovery as the Config table, with a visible conflict confirmation. */
-  async function restore(overwrite = false): Promise<void> {
+  async function restore(overwrite = false, signal?: AbortSignal | null): Promise<void> {
     const { printerId, attemptId } = params;
     if (!printerId || !attemptId || busy) return;
     busy = true;
     try {
-      const outcome = await restoreConfigAttempt(api, printerId, attemptId, overwrite);
+      const outcome = await restoreConfigAttempt(api, printerId, attemptId, overwrite, signal);
+      if (signal?.aborted) return;
       if (outcome === 'conflict') {
         dialogKind = 'conflict';
         if (!dialog.open) dialog.showModal();
@@ -42,6 +46,7 @@
         if (!dialog.open) dialog.showModal();
       }
     } catch (error) {
+      if (signal?.aborted) return;
       dialogKind = 'error';
       detail = error instanceof Error ? error.message : String(error);
       if (!dialog.open) dialog.showModal();
@@ -52,7 +57,8 @@
 </script>
 
 {#if available}
-  <button class="restore-action" disabled={busy} onclick={() => void restore()}>{api.i18n.t(fileCount > 1 ? 'config.restartRollbackActionMany' : 'config.restartRollbackAction')}</button>
+  <button class="restore-action" disabled={busy} onclick={(event) => runUiAction(actionBridge, event.currentTarget,
+    'notification-restore', (_ctx, signal) => restore(false, signal), { attemptId: params.attemptId ?? '' }, 'printer')}>{api.i18n.t(fileCount > 1 ? 'config.restartRollbackActionMany' : 'config.restartRollbackAction')}</button>
 {/if}
 
 <dialog bind:this={dialog} class="restore-dialog" aria-label={api.i18n.t(fileCount > 1 ? 'config.restartRestoreMany' : 'config.restartRestore')}>
@@ -64,9 +70,11 @@
   {/if}
   <div class="dialog-actions">
     {#if dialogKind === 'conflict'}
-      <button disabled={busy} onclick={() => void restore(true)}>{api.i18n.t('config.restartOverwrite')}</button>
+      <button disabled={busy} onclick={(event) => runUiAction(actionBridge, event.currentTarget,
+        'notification-overwrite', (_ctx, signal) => restore(true, signal), { attemptId: params.attemptId ?? '' }, 'printer')}>{api.i18n.t('config.restartOverwrite')}</button>
     {/if}
-    <button onclick={() => dialog.close()}>{api.i18n.t('config.restartCancel')}</button>
+    <button onclick={(event) => runUiAction(actionBridge, event.currentTarget,
+      'notification-cancel-restore', () => dialog.close())}>{api.i18n.t('config.restartCancel')}</button>
   </div>
 </dialog>
 

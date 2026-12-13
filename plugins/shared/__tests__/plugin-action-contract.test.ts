@@ -7,6 +7,8 @@ import { describe, expect, it } from 'vitest';
 import type { ActionDefinition, PluginApi, PluginManifest } from '../../../plugin-sdk/src/types';
 import * as consoleActions from '../../console/actions';
 import { consoleManifest } from '../../console/manifest';
+import * as configActions from '../../config/actions';
+import { configManifest } from '../../config/manifest';
 import * as previewActions from '../../gcode-preview/actions';
 import { gcodePreviewManifest } from '../../gcode-preview/manifest';
 
@@ -16,6 +18,7 @@ const pluginsDir = fileURLToPath(new URL('../..', import.meta.url));
 const migrated: Array<{ dir: string; manifest: PluginManifest; actions: Record<string, unknown> }> = [
   { dir: 'console', manifest: consoleManifest, actions: consoleActions },
   { dir: 'gcode-preview', manifest: gcodePreviewManifest, actions: previewActions },
+  { dir: 'config', manifest: configManifest, actions: configActions },
 ];
 
 /** Lists source files recursively while leaving tests and generated output out of the contract. */
@@ -87,10 +90,20 @@ function actionIds(plugin: (typeof migrated)[number]): Set<string> {
 }
 
 /** Reports structural escapes from the Action API for one migrated component. */
-function markupProblems(source: string, ids: Set<string>): string[] {
+function markupProblems(source: string, ids: Set<string>, configBridge = false): string[] {
   const ast = parse(source, { modern: true });
   const problems: string[] = [];
   const functions = new Map<string, Record<string, unknown>>();
+  /** Config's mounted controls call the owner bridge instead of a Svelte use directive. */
+  const usesConfigBridge = (value: unknown): boolean => {
+    let found = false;
+    visit(value, node => {
+      if (node.type !== 'CallExpression') return;
+      const callee = record(node.callee);
+      if (callee?.type === 'Identifier' && ['act', 'runUiAction'].includes(String(callee.name))) found = true;
+    });
+    return found;
+  };
   visit(ast, node => {
     if (node.type === 'FunctionDeclaration') {
       const name = record(node.id)?.name;
@@ -108,6 +121,13 @@ function markupProblems(source: string, ids: Set<string>): string[] {
     const typeValue = attribute('type')?.value;
     const inputType = Array.isArray(typeValue) ? record(typeValue[0])?.data : undefined;
     if (name === 'button' || name === 'input' && (inputType === 'checkbox' || inputType === 'radio') || name === 'select') {
+      if (configBridge) {
+        const click = event('click');
+        const change = event('change');
+        if (name === 'button' && (!click || !usesConfigBridge(click))) problems.push('<button> bypasses Config actions');
+        if (name !== 'button' && change && !usesConfigBridge(change)) problems.push(`<${name}> bypasses Config actions`);
+        return;
+      }
       const required = name === 'button' ? '.button' : '.change';
       const use = binding(required);
       if (!use) problems.push(`<${name}> has no action ${required} binding`);
@@ -167,7 +187,7 @@ describe('Action API contract of migrated built-in plugins', () => {
           problems.push(`${name}: registers an action outside actions.ts`);
         }
         if (path.endsWith('.svelte')) {
-          problems.push(...markupProblems(source, ids).map(problem => `${name}: ${problem}`));
+          problems.push(...markupProblems(source, ids, plugin.dir === 'config').map(problem => `${name}: ${problem}`));
         }
       }
       expect(problems, plugin.dir).toEqual([]);

@@ -6,6 +6,7 @@ let tickMap = $state<Record<string, number>>({});
 let pathMap = $state<Record<string, string>>({});
 let noticeMap = $state<Record<string, string | null>>({});
 let focusMap = $state<Record<string, number>>({});
+const mountedSearches = new WeakMap<PluginApi, Map<string, number>>();
 
 // One revision signal lets table settings react to either active or fixed printer namespaces.
 let rev = $state(0);
@@ -54,6 +55,38 @@ export function requestSearchFocus(api: PluginApi, scope: string, printerId?: st
 }
 export function getSearchFocusTick(api: PluginApi, scope: string, printerId?: string): number {
   return focusMap[key(api, scope, printerId)] ?? 0;
+}
+
+/**
+ * Mark a mounted search field so action shortcuts can leave absent tables alone.
+ * @param api Owner API for the table.
+ * @param scope Table search scope.
+ * @param printerId Printer fixed when the field mounted.
+ * @returns Cleanup for this particular field.
+ */
+export function registerSearchField(api: PluginApi, scope: string, printerId: string): () => void {
+  const fields = mountedSearches.get(api) ?? new Map<string, number>();
+  mountedSearches.set(api, fields);
+  const id = `${printerId}:${scope}`;
+  fields.set(id, (fields.get(id) ?? 0) + 1);
+  api.actions.invalidate();
+  return () => {
+    const count = fields.get(id) ?? 0;
+    if (count <= 1) fields.delete(id);
+    else fields.set(id, count - 1);
+    api.actions.invalidate();
+  };
+}
+
+/**
+ * Check whether a table search shortcut has a visible receiver.
+ * @param api Owner API for the table.
+ * @param scope Table search scope.
+ * @param printerId Printer captured by the shortcut.
+ * @returns Whether at least one matching field is mounted.
+ */
+export function hasSearchField(api: PluginApi, scope: string, printerId: string): boolean {
+  return (mountedSearches.get(api)?.get(`${printerId}:${scope}`) ?? 0) > 0;
 }
 export function getNotice(api: PluginApi, scope: string, printerId?: string): string | null {
   return noticeMap[key(api, scope, printerId)] ?? null;

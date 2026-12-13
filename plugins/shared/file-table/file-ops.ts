@@ -207,12 +207,16 @@ export function createFileOps(api: PluginApi, printerId?: string) {
     return backup;
   }
 
-  /** Copy the exact on-disk bytes before uploading edited text; a failed copy prevents the save. */
-  async function saveConfigText(ref: FileRef, content: string, target: MoonrakerProxyHandle = handle()): Promise<void> {
+  /** Copy the exact on-disk bytes before uploading edited text; cancellation after the copy prevents the upload. */
+  async function saveConfigText(
+    ref: FileRef, content: string, target: MoonrakerProxyHandle = handle(), signal?: AbortSignal | null,
+  ): Promise<void> {
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
     const backup = configBackupRef(ref);
     if (!backup) throw new Error('config.backupInvalid');
     await ensureBackupDirectory(backup, target);
     await target.request('server.files.copy', { source: fullPath(ref), dest: fullPath(backup) });
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
     await saveText(ref, content, target);
   }
 

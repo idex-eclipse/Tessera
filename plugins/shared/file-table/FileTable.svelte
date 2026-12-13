@@ -3,6 +3,7 @@
 
   import { ExtensionPoint, usePluginApi } from '../../../plugin-sdk/src/svelte/index';
   import type { MpuParams } from '../../../plugin-sdk/src/types';
+  import { runUiAction, type UiActionBridge } from '../action-controls';
 
   import ConfirmDialog from '../confirm-dialog.svelte';
   import ContextMenu, { type ContextMenuItem } from '../context-menu.svelte';
@@ -57,6 +58,7 @@ let {
   onHasUnsavedEditor,
   onClearEditorSession,
   onReplaceOpenFile,
+  actionBridge,
   printerId,
 }: {
   root: string;
@@ -81,6 +83,8 @@ let {
   onClearEditorSession?: (printerId: string) => void;
   /** A late replacement may take over only an unchanged, still-active built-in file. */
   onReplaceOpenFile?: (ref: FileRef) => boolean;
+  /** The owning plugin may route table commands through its action registry. */
+  actionBridge?: UiActionBridge;
   /** Pin every data source, operation and setting to one printer instead of the active tab. */
   printerId?: string;
 } = $props();
@@ -597,7 +601,7 @@ let {
   }
 
   /** Restore only after an explicit click, retaining the currently deployed version in .bak. */
-  async function restoreRestartAttempt(confirmed = false): Promise<void> {
+  async function restoreRestartAttempt(confirmed = false, signal?: AbortSignal | null): Promise<void> {
     const attempt = restartView;
     if (!attempt?.backup || restoreBusy || saveBusy) return;
     const printerId = targetPrinterId();
@@ -607,7 +611,7 @@ let {
     }
     restoreBusy = true;
     try {
-      const outcome = await restoreConfigAttempt(api, printerId, attempt.id, confirmed);
+      const outcome = await restoreConfigAttempt(api, printerId, attempt.id, confirmed, signal);
       if (outcome === 'conflict') {
         restoreConflict = true;
         return;
@@ -619,13 +623,14 @@ let {
       void source.refresh();
       restoreConflict = false;
     } catch (error) {
+      if (signal?.aborted) return;
       setNotice(api, scope, errText(error), printerId);
     } finally {
       restoreBusy = false;
     }
   }
 
-  function onRowLeft(e: MouseEvent, name: string, isDir: boolean, row?: FileRow): void {
+  function onRowLeft(e: MouseEvent, name: string, isDir: boolean, row?: FileRow): void | Promise<void> {
     e.stopPropagation();
     // открытое меню: первый ЛКМ только закрывает его
     if (menu) {
@@ -648,8 +653,7 @@ let {
     const cap = fileCap(api, name, root, printerId);
     if (cap.canOpen && cap.mode === 'edit') {
       menu = null;
-      void openEditor(refOf(name, false));
-      return;
+      return openEditor(refOf(name, false));
     }
     if (cap.canOpen && cap.mode === 'view') {
       menu = null;
@@ -789,6 +793,11 @@ let {
   // A replacing extension owns its dialog and tells us when the session is over with a bubbling
   // composed event (like the banner's `mpu:banner-expand`), because it cannot reach our state.
   let cardEl = $state<HTMLElement | null>(null);
+  /** Preserve a shared table's original callback while Config owns its invocation. */
+  function act(id: string, run: (signal: AbortSignal | null) => void | Promise<unknown>, params: Readonly<MpuParams> = {},
+    target: 'printer' | 'view' = 'view'): void {
+    runUiAction(actionBridge, cardEl, id, (_ctx, signal) => run(signal), params, target);
+  }
   $effect(() => {
     const el = cardEl;
     if (!el) return;
@@ -909,7 +918,7 @@ let {
     <div class="page-header">
       {#if showHeaderTitle}<span class="page-title">{title}</span>{/if}
       <div class="actions">
-        <FileTableHeaderActions {scope} {mode} {showAdd} {root} {menuEnabled} {onThreeMF} {printerId} />
+        <FileTableHeaderActions {scope} {mode} {showAdd} {root} {menuEnabled} {onThreeMF} {printerId} {actionBridge} />
       </div>
     </div>
   {/if}
@@ -921,9 +930,9 @@ let {
   {#if mode !== 'history'}
     <div class="ft-toolbar">
       <nav class="crumbs">
-        <button class="crumb" onclick={() => crumbNav('')}>/</button>
+        <button class="crumb" onclick={() => act('file-navigate', () => crumbNav(''), { path: '' })}>/</button>
           {#each crumbs as seg, i (`${seg}-${i}`)}
-          <button class="crumb" onclick={() => crumbNav(crumbs.slice(0, i + 1).join('/'))}>
+          <button class="crumb" onclick={() => act('file-navigate', () => crumbNav(crumbs.slice(0, i + 1).join('/')), { path: crumbs.slice(0, i + 1).join('/') })}>
               <bdi>{seg}</bdi>{i < crumbs.length - 1 ? '/' : ''}
           </button>
           {/each}
@@ -957,19 +966,19 @@ let {
       {/if}
       {#if restartView.phase === 'failed' && restartView.backup}
         <div class="restart-actions">
-          <button class="btn" onclick={compareRestartAttempt} disabled={restoreBusy}>{i18n.t('config.restartCompare')}</button>
-          <button class="btn" onclick={() => void restoreRestartAttempt()} disabled={restoreBusy}>{i18n.t((restartView.files?.length ?? 1) > 1 ? 'config.restartRestoreMany' : 'config.restartRestore')}</button>
+          <button class="btn" onclick={() => act('restart-compare', compareRestartAttempt)} disabled={restoreBusy}>{i18n.t('config.restartCompare')}</button>
+          <button class="btn" onclick={() => act('restart-restore', (signal) => restoreRestartAttempt(false, signal), {}, 'printer')} disabled={restoreBusy}>{i18n.t((restartView.files?.length ?? 1) > 1 ? 'config.restartRestoreMany' : 'config.restartRestore')}</button>
         </div>
         {#if restoreConflict}
           <p>{i18n.t((restartView.files?.length ?? 1) > 1 ? 'config.restartConflictMany' : 'config.restartConflict')}</p>
           <div class="restart-actions">
-            <button class="btn" onclick={() => void restoreRestartAttempt(true)} disabled={restoreBusy}>{i18n.t('config.restartOverwrite')}</button>
-            <button class="btn" onclick={() => (restoreConflict = false)}>{i18n.t('config.restartCancel')}</button>
+            <button class="btn" onclick={() => act('restart-overwrite', (signal) => restoreRestartAttempt(true, signal), {}, 'printer')} disabled={restoreBusy}>{i18n.t('config.restartOverwrite')}</button>
+            <button class="btn" onclick={() => act('restart-cancel', () => { restoreConflict = false; })}>{i18n.t('config.restartCancel')}</button>
           </div>
         {/if}
       {/if}
       {#if restartView.phase !== 'checking'}
-        <button class="restart-dismiss" onclick={() => configRestartMonitor(targetPrinterId(), api.moonrakerFor(targetPrinterId())).dismiss()}>{i18n.t('config.restartDismiss')}</button>
+        <button class="restart-dismiss" onclick={() => act('restart-dismiss', () => configRestartMonitor(targetPrinterId(), api.moonrakerFor(targetPrinterId())).dismiss(), {}, 'printer')}>{i18n.t('config.restartDismiss')}</button>
       {/if}
     </section>
   {/if}
@@ -978,7 +987,7 @@ let {
       <Icon name="warning" size={18} />
       <span class="ft-state-text">{i18n.t('ft.error')}</span>
       <span class="ft-state-hint">{sourceError}</span>
-      <button class="btn" onclick={() => void source.refresh()}>{i18n.t('ft.retry')}</button>
+      <button class="btn" onclick={() => act('file-retry', () => source.refresh())}>{i18n.t('ft.retry')}</button>
     </div>
   {:else if loading && dataFiles.length === 0 && dataDirs.length === 0}
     <div class="ft-state">
@@ -1000,7 +1009,7 @@ let {
                 <button
                   class="th-btn"
                   class:active={sortKey === col.key}
-                  onclick={() => toggleSort(col.key)}
+                  onclick={() => act('file-sort', () => toggleSort(col.key), { column: col.key })}
                 >
                   <span class="th-label">{i18n.t(col.labelKey)}</span>
                   <span class="sort-arrow" class:visible={sortKey === col.key}>
@@ -1013,13 +1022,13 @@ let {
         </thead>
         <tbody>
           {#if dataPath}
-            <tr class="row-dir" onclick={goParent}>
+            <tr class="row-dir" onclick={() => act('file-parent', goParent)}>
               <td colspan={COLSPAN} class="td-dir"><span class="cell"><span class="file-ico dir"><Icon name="folder" size={15} /></span>..</span></td>
             </tr>
           {/if}
 
           {#each sortedDirs as d (d.name)}
-            <tr class="row-dir" class:inert={!menuEnabled} onclick={(e) => onRowLeft(e, d.name, true)} oncontextmenu={(e) => onRowRight(e, d.name, true)}>
+            <tr class="row-dir" class:inert={!menuEnabled} onclick={(e) => act('file-open-row', () => onRowLeft(e, d.name, true), { root, path: [dataPath, d.name].filter(Boolean).join('/') })} oncontextmenu={(e) => { e.preventDefault(); act('file-context-menu', () => onRowRight(e, d.name, true), { root, path: [dataPath, d.name].filter(Boolean).join('/') }); }}>
               <td class="td-name"><span class="cell"><span class="file-ico dir"><Icon name="folder" size={15} /></span><bdi>{d.name}</bdi></span></td>
               {#if mode === 'simple'}
                 <td>{formatDate(d.modified)}</td>
@@ -1041,9 +1050,9 @@ let {
               role={onRowActivate ? 'button' : undefined}
               tabindex={onRowActivate ? 0 : undefined}
               aria-label={onRowActivate ? `${i18n.t('ft.openDetails')}: ${fname}` : undefined}
-              onclick={(e) => onRowLeft(e, fname, false, f)}
+              onclick={(e) => act('file-open-row', () => onRowLeft(e, fname, false, f), { root, path: [dataPath, fname].filter(Boolean).join('/') })}
               onkeydown={(e) => onRowKeydown(e, f)}
-              oncontextmenu={(e) => onRowRight(e, fname, false)}
+              oncontextmenu={(e) => { e.preventDefault(); act('file-context-menu', () => onRowRight(e, fname, false), { root, path: [dataPath, fname].filter(Boolean).join('/') }); }}
             >
               {#if mode === 'simple'}
                 <td class="td-name"><span class="cell"><span class="file-ico"><Icon name="file" size={15} /></span><bdi>{fname}</bdi></span></td>
@@ -1095,7 +1104,10 @@ let {
   {/if}
 
   {#if menu}
-    <ContextMenu x={menu.x} y={menu.y} items={items} onSelect={handleMenuSelect} onClose={() => (menu = null)} />
+    <ContextMenu x={menu.x} y={menu.y} items={items}
+      onSelect={(id) => act(id.startsWith('ext:') ? 'file-extension' : `file-${id}`, () => handleMenuSelect(id),
+        { root: menu!.ref.root, path: menu!.ref.path, command: id }, 'printer')}
+      onClose={() => act('file-close-menu', () => { menu = null; })} />
   {/if}
 
   <input hidden type="file" multiple />
@@ -1105,8 +1117,8 @@ let {
     title={i18n.t('ft.renameTitle')} 
     initial={renameRef?.path.split('/').pop() ?? ''} 
     confirmLabel={i18n.t('ft.rename')} 
-    onSubmit={(v)=>{ if(renameRef) ops.rename(renameRef,v).catch((e) => setNotice(api, scope, errText(e), printerId)); }} 
-    onClose={() => (renameOpen = false)} 
+    onSubmit={(v)=>act('file-confirm-rename', () => { if(renameRef) return ops.rename(renameRef,v).catch((e) => setNotice(api, scope, errText(e), printerId)); }, { name: v }, 'printer')}
+    onClose={() => act('file-cancel-rename', () => { renameOpen = false; })}
   />
   <ConfirmDialog 
     open={deleteOpen} 
@@ -1114,8 +1126,8 @@ let {
     message={i18n.t('ft.deleteMessage', { name: deleteRef?.path.split('/').pop() ?? '' })} 
     confirmLabel={i18n.t('ft.delete')} 
     danger 
-    onConfirm={()=>{ if(deleteRef) ops.remove(deleteRef).catch((e) => setNotice(api, scope, errText(e), printerId)); }} 
-    onClose={() => (deleteOpen = false)} 
+    onConfirm={() => act('file-confirm-delete', () => { if(deleteRef) return ops.remove(deleteRef).catch((e) => setNotice(api, scope, errText(e), printerId)); }, {}, 'printer')}
+    onClose={() => act('file-cancel-delete', () => { deleteOpen = false; })}
   />
   <!-- file-editor / file-viewer (replacement): a contribution takes the whole dialog and is mounted
        only for the duration of a session, not while the table is merely shown. Its UI must live in
@@ -1153,7 +1165,8 @@ let {
           loadBackup={editorRef && configBackupRef(editorRef) ? loadEditorBackup : undefined}
           onSave={handleSave}
           onSaveRestart={saveAndRestart}
-          onClose={() => (editorOpen = false)}
+          onClose={() => { editorOpen = false; }}
+          {actionBridge}
       />
     {/key}
   {/if}
@@ -1166,7 +1179,8 @@ let {
         title={viewerRef?.path.split('/').pop() ?? ''}
         src={viewerSrc}
         onDownload={viewerRef ? () => { if (viewerRef) ops.download(viewerRef); } : null}
-        onClose={() => (viewerOpen = false)}
+        onClose={() => { viewerOpen = false; }}
+        {actionBridge}
       />
     {/key}
   {/if}

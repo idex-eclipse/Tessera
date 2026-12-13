@@ -1,17 +1,18 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { PluginApi } from '../../../plugin-sdk/src/types';
+import type { ActionContext, ActionDefinition, PluginApi } from '../../../plugin-sdk/src/types';
 import { createHostHotkeys } from '../../../host/src/core/host-hotkeys';
 import { analyzeHotkeys } from '../../../host/src/core/hotkeys';
 import { fakeHostHotkeyDeps } from '../../../host/src/core/__tests__/helpers/host-hotkey-deps';
 import { createFileOps } from '../../shared/file-table/file-ops';
 import {
   getSearchFocusTick,
+  registerSearchField,
   getVisibleColumns,
 } from '../../shared/file-table/file-table-state.svelte';
 import { editorUi } from '../../shared/text-editor-dialog/editor-state.svelte';
 import { guardCriticalConfig, isCriticalConfigPath, normalizeMoonrakerPath } from '../guards';
-import * as hotkeys from '../hotkeys';
+import { openConfig, setupConfigActions } from '../actions';
 import { configManifest } from '../manifest';
 import { activeSearchScope, pageUi, setActivePane, setTab } from '../state/page-ui-state.svelte';
 
@@ -77,51 +78,84 @@ function fakeApi(printerId = 'p1') {
   return { printer: { id: printerId } } as unknown as PluginApi;
 }
 
-describe('hotkey handlers', () => {
+/** Exercise action definitions with the same synchronous registration used by the host. */
+function actionFixture() {
+  const definitions = new Map<string, ActionDefinition>();
+  const api = {
+    printer: { id: 'p1' },
+    actions: { register: (definition: ActionDefinition) => {
+      definitions.set(definition.id, definition);
+      return () => { definitions.delete(definition.id); };
+    }, invalidate: () => {} },
+  } as unknown as PluginApi;
+  const cleanup = setupConfigActions(api);
+  const context: ActionContext = { printerId: 'p1', pageId: 'config', viewId: 'page', params: {} };
+  return { api, definitions, context, cleanup };
+}
+
+describe('hotkey actions', () => {
   it('Alt+L / D / C select the right-hand tab and make that pane active', () => {
-    hotkeys.hotkeyTabDocs();
+    const { definitions, context, cleanup } = actionFixture();
+    definitions.get('tab-docs')!.execute(context, new AbortController().signal);
     expect(pageUi.tab).toBe('docs');
     expect(pageUi.pane).toBe('right');
-    hotkeys.hotkeyTabExamples();
+    definitions.get('tab-examples')!.execute(context, new AbortController().signal);
     expect(pageUi.tab).toBe('config_examples');
-    hotkeys.hotkeyTabLogs();
+    definitions.get('tab-logs')!.execute(context, new AbortController().signal);
     expect(pageUi.tab).toBe('logs');
+    cleanup();
   });
 
   it('Ctrl+F asks the ACTIVE table to focus its search', () => {
-    const api = fakeApi();
+    const { api, definitions, context, cleanup } = actionFixture();
 
     setActivePane('left');
+    expect(definitions.get('find-file')!.isEnabled?.(context)).toBe(false);
+    const offLeft = registerSearchField(api, 'page:config', 'p1');
+    expect(definitions.get('find-file')!.isEnabled?.(context)).toBe(true);
     const left = getSearchFocusTick(api, 'page:config');
-    hotkeys.hotkeyFindFile(api);
+    definitions.get('find-file')!.execute(context, new AbortController().signal);
     expect(getSearchFocusTick(api, 'page:config')).toBe(left + 1);
 
     setTab('docs');
+    const offRight = registerSearchField(api, 'page:docs', 'p1');
     const right = getSearchFocusTick(api, 'page:docs');
     expect(activeSearchScope()).toBe('page:docs');
-    hotkeys.hotkeyFindFile(api);
+    definitions.get('find-file')!.execute(context, new AbortController().signal);
     expect(getSearchFocusTick(api, 'page:docs')).toBe(right + 1);
     expect(getSearchFocusTick(api, 'page:config')).toBe(left + 1); // левая не тронута
+    offLeft(); offRight();
+    cleanup();
   });
 
   it('is a no-op while the modal text editor is open', () => {
-    const api = fakeApi();
+    const { api, definitions, context, cleanup } = actionFixture();
     editorUi.openCount = 1;
     const before = getSearchFocusTick(api, 'page:config');
 
-    hotkeys.hotkeyFindFile(api);
-    hotkeys.hotkeyTabDocs();
+    expect(definitions.get('find-file')!.isEnabled?.(context)).toBe(false);
+    expect(definitions.get('tab-docs')!.isEnabled?.(context)).toBe(false);
 
     expect(getSearchFocusTick(api, 'page:config')).toBe(before);
     expect(pageUi.tab).toBe('logs');
+    cleanup();
   });
 });
 
 describe('manifest', () => {
-  it('every guard and hotkey handler is exported by the plugin modules', () => {
-    const exported = { ...hotkeys, guardCriticalConfig } as Record<string, unknown>;
+  it('every guard export and hotkey action is present', () => {
+    const exported = { guardCriticalConfig } as Record<string, unknown>;
     for (const g of configManifest.guards ?? []) expect(typeof exported[g.handler]).toBe('function');
-    for (const h of configManifest.hotkeys ?? []) expect(typeof exported[h.handler!]).toBe('function');
+    const { definitions, cleanup } = actionFixture();
+    const ids = new Set([...definitions.keys(), ...(configManifest.actions ?? []).map(action => action.id)]);
+    expect(configManifest.pluginApi).toBe('1.3');
+    expect(configManifest.setupActions).toBe('setupConfigActions');
+    expect(typeof openConfig).toBe('function');
+    for (const h of configManifest.hotkeys ?? []) {
+      expect(h.handler).toBeUndefined();
+      expect(ids.has(h.action ?? '')).toBe(true);
+    }
+    cleanup();
   });
 
   it('declares the requested keys and does not conflict with the host navigation keys', () => {

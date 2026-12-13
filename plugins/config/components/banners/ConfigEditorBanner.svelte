@@ -1,12 +1,15 @@
 <script lang="ts">
   import { usePluginApi } from '../../../../plugin-sdk/src/svelte/index';
   import Icon from '../../../shared/icons/Icon.svelte';
+  import { runUiAction } from '../../../shared/action-controls';
+  import { configActionBridge } from '../../actions';
   import {
     editorSession, requestConfigSessionClose, requestConfigSessionTabClose,
     saveAllConfigSession, selectConfigSessionTab,
   } from '../../state/editor-session.svelte';
 
   const api = usePluginApi();
+  const actionBridge = configActionBridge(api);
   const i18n = api.i18n;
   let session = $derived(editorSession(api.printer.id));
   let needsKlipper = $derived(Boolean(session.restartAttempt?.files.length) || session.tabs.some((tab) => tab.content !== tab.saved &&
@@ -30,19 +33,23 @@
           <div class="file-tab" class:active={tab.id === session.activeId} role="presentation">
             <button class="tab-select" role="tab" aria-selected={tab.id === session.activeId}
               title={`${tab.ref.root}/${tab.ref.path}`}
-              onclick={() => selectConfigSessionTab(api.printer.id, tab.id)}>
+              onclick={(event) => runUiAction(actionBridge, event.currentTarget, 'session-select-tab',
+                (ctx) => selectConfigSessionTab(ctx?.printerId ?? api.printer.id, tab.id), { tab: tab.id })}>
               <span dir="ltr">{tab.ref.path}</span>{#if tab.content !== tab.saved}<span aria-hidden="true"> •</span>{/if}
             </button>
             <button class="tab-close" aria-label={i18n.t('config.closeTab', { file: tab.ref.path })}
               title={i18n.t('config.closeTab', { file: tab.ref.path })} disabled={session.busy}
-              onclick={() => requestConfigSessionTabClose(api.printer.id, tab.id)}><Icon name="x" size={13} /></button>
+              onclick={(event) => runUiAction(actionBridge, event.currentTarget, 'session-close-tab',
+                (ctx) => requestConfigSessionTabClose(ctx?.printerId ?? api.printer.id, tab.id), { tab: tab.id })}><Icon name="x" size={13} /></button>
           </div>
         {/each}
       </div>
       <div class="actions">
         <button class="primary" disabled={session.busy || session.tabs.some((tab) => tab.loading)}
-          onclick={() => void saveAllConfigSession(api, api.printer.id)}>{saveLabel}</button>
-        <button disabled={session.busy} onclick={() => requestConfigSessionClose(api.printer.id)}>{i18n.t('ft.close')}</button>
+          onclick={(event) => runUiAction(actionBridge, event.currentTarget, 'session-save-all',
+            (ctx, signal) => saveAllConfigSession(api, ctx?.printerId ?? api.printer.id, signal), {}, 'printer')}>{saveLabel}</button>
+        <button disabled={session.busy} onclick={(event) => runUiAction(actionBridge, event.currentTarget, 'session-close',
+          (ctx) => requestConfigSessionClose(ctx?.printerId ?? api.printer.id))}>{i18n.t('ft.close')}</button>
       </div>
     </div>
   </section>
