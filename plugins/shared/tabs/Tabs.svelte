@@ -15,11 +15,13 @@
   import type { Snippet } from 'svelte';
 
   import { isRtl } from '../popover-align';
+  import { runUiAction, type UiActionBridge } from '../action-controls';
 
   let {
     tabs,
     active,
     onSelect,
+    actionBridge,
     label,
     trailing,
     children,
@@ -27,6 +29,8 @@
     tabs: TabItem[];
     active: string;
     onSelect: (id: string) => void;
+    /** An owning plugin may route tab changes through its actions. */
+    actionBridge?: UiActionBridge;
     /** aria-label для tablist */
     label?: string;
     /** содержимое в конце ряда вкладок (индикаторы, кнопки) */
@@ -43,6 +47,14 @@
 
   function focusTab(id: string): void {
     listEl?.querySelector<HTMLButtonElement>(`[data-tab="${CSS.escape(id)}"]`)?.focus();
+  }
+
+  /** Keep selection and keyboard focus in one owner action. */
+  function selectTab(id: string, focus = false): void {
+    runUiAction(actionBridge, listEl, 'select-tab', () => {
+      onSelect(id);
+      if (focus) focusTab(id);
+    }, { tab: id });
   }
 
   function onKeydown(e: KeyboardEvent): void {
@@ -64,8 +76,7 @@
     e.preventDefault();
     const target = tabs[next];
     if (!target) return;
-    onSelect(target.id);
-    focusTab(target.id);
+    selectTab(target.id, true);
   }
 </script>
 
@@ -89,7 +100,7 @@
         aria-selected={t.id === active}
         aria-controls={panelId}
         tabindex={t.id === active ? 0 : -1}
-        onclick={() => onSelect(t.id)}
+        onclick={() => selectTab(t.id)}
       >
         <span class="tab-label">{t.label}</span>
         {#if t.badge}

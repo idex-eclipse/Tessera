@@ -993,6 +993,10 @@ declares guards for its own commands.
 
 The History tab has no duplicate table title: search, refresh and column selection live in the
 page-level tab row. The Statistics tab uses the same trailing area for Reset statistics.
+History 5.0.0 routes its shortcuts, tab selection, table controls, print card and Fleet statistics
+controls through Plugin API actions. Printer operations stay bound to the printer captured at
+invocation; keyboard row activation and mouse clicks invoke the same table action. A column drag
+previews locally and commits its new order through an action on drop.
 
 In the original `panel-history`, activating a row opens the print card with the recorded
 metadata, slicer estimate versus actual print time, a per-job note and **Print again**. The

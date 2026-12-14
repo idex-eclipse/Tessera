@@ -146,19 +146,19 @@ export class MockPrinterState {
     this.putFile('docs/Config_Reference.md', Buffer.from('# Mock Klipper Config Reference\n'));
     this.putFile('docs/G-Codes.md', Buffer.from('# Mock G-Code Reference\n'));
     this.history.push({
-      job_id: this.nextJobId++, filename: 'mock-cube.gcode', status: 'completed',
+      job_id: String(this.nextJobId++), filename: 'mock-cube.gcode', status: 'completed',
       start_time: Date.now() / 1000 - 3600, end_time: Date.now() / 1000 - 1200,
       print_duration: 2400, total_duration: 2400, filament_used: 1800,
       metadata: this.metadata('gcodes/mock-cube.gcode'),
     });
     this.history.push({
-      job_id: this.nextJobId++, filename: 'demo-bracket.gcode', status: 'cancelled',
+      job_id: String(this.nextJobId++), filename: 'demo-bracket.gcode', status: 'cancelled',
       start_time: Date.now() / 1000 - 7200, end_time: Date.now() / 1000 - 6800,
       print_duration: 400, total_duration: 400, filament_used: 380,
       metadata: this.metadata('gcodes/demo-bracket.gcode'),
     });
     this.history.push({
-      job_id: this.nextJobId++, filename: 'calibration-strip.gcode', status: 'completed',
+      job_id: String(this.nextJobId++), filename: 'calibration-strip.gcode', status: 'completed',
       start_time: Date.now() / 1000 - 12_000, end_time: Date.now() / 1000 - 11_400,
       print_duration: 600, total_duration: 600, filament_used: 400,
       metadata: this.metadata('gcodes/calibration-strip.gcode'),
@@ -351,7 +351,8 @@ export class MockPrinterState {
     if (!stats || !['printing', 'paused'].includes(String(stats.state))) return;
     const filename = String(stats.filename);
     this.history.unshift({
-      job_id: this.nextJobId++, filename, status,
+      // History detail routes use stable string job IDs, as the real Moonraker response does.
+      job_id: String(this.nextJobId++), filename, status,
       start_time: this.printStartedAt, end_time: Date.now() / 1000,
       print_duration: this.elapsed, total_duration: this.elapsed,
       filament_used: stats.filament_used,

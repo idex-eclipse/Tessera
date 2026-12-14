@@ -83,7 +83,7 @@ interface PrinterInfo { id: string; name: string; url: string }
 
 ## Plugin-owned actions
 
-Plugin API 1.3 lets a plugin share an operation between its own buttons and keyboard bindings. Console, G-code Preview and Calibrations use this across their pages and widgets. Calibrations also routes its chips, overlays and Fleet Health section through actions: printer commands use the printer captured at invocation, while tab and display controls use their mounted view. Config 5.0.0 routes its shortcuts and commands from the file tables, editor, image viewer, banners and recovery notifications through actions; native text editing and pointer movement remain local input. Preview shortcuts remain page-scoped and act on one mounted view; widget controls invoke actions in their own view. Contributions to another plugin belong to the separate extension-point contract.
+Plugin API 1.3 lets a plugin share an operation between its own buttons and keyboard bindings. Console, G-code Preview, Calibrations and History use this across their surfaces. Calibrations also routes its chips, overlays and Fleet Health section through actions: printer commands use the printer captured at invocation, while tab and display controls use their mounted view. Config 5.0.0 routes its shortcuts and commands from the file tables, editor, image viewer, banners and recovery notifications through actions. History 5.0.0 routes its page, print card, table and Fleet statistics controls through actions. Native text editing and pointer movement remain local input. Preview shortcuts remain page-scoped and act on one mounted view; widget controls invoke actions in their own view. Contributions to another plugin belong to the separate extension-point contract.
 
 ```json
 {

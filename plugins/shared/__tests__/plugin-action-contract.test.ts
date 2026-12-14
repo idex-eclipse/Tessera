@@ -11,6 +11,8 @@ import * as configActions from '../../config/actions';
 import { configManifest } from '../../config/manifest';
 import * as previewActions from '../../gcode-preview/actions';
 import { gcodePreviewManifest } from '../../gcode-preview/manifest';
+import * as historyActions from '../../history/actions';
+import { historyManifest } from '../../history/manifest';
 
 const pluginsDir = fileURLToPath(new URL('../..', import.meta.url));
 
@@ -19,6 +21,7 @@ const migrated: Array<{ dir: string; manifest: PluginManifest; actions: Record<s
   { dir: 'console', manifest: consoleManifest, actions: consoleActions },
   { dir: 'gcode-preview', manifest: gcodePreviewManifest, actions: previewActions },
   { dir: 'config', manifest: configManifest, actions: configActions },
+  { dir: 'history', manifest: historyManifest, actions: historyActions },
 ];
 
 /** Lists source files recursively while leaving tests and generated output out of the contract. */
@@ -90,12 +93,12 @@ function actionIds(plugin: (typeof migrated)[number]): Set<string> {
 }
 
 /** Reports structural escapes from the Action API for one migrated component. */
-function markupProblems(source: string, ids: Set<string>, configBridge = false): string[] {
+function markupProblems(source: string, ids: Set<string>, ownerBridge = false): string[] {
   const ast = parse(source, { modern: true });
   const problems: string[] = [];
   const functions = new Map<string, Record<string, unknown>>();
-  /** Config's mounted controls call the owner bridge instead of a Svelte use directive. */
-  const usesConfigBridge = (value: unknown): boolean => {
+  /** Shared controls call their owner's bridge instead of a Svelte use directive. */
+  const usesOwnerBridge = (value: unknown): boolean => {
     let found = false;
     visit(value, node => {
       if (node.type !== 'CallExpression') return;
@@ -121,11 +124,11 @@ function markupProblems(source: string, ids: Set<string>, configBridge = false):
     const typeValue = attribute('type')?.value;
     const inputType = Array.isArray(typeValue) ? record(typeValue[0])?.data : undefined;
     if (name === 'button' || name === 'input' && (inputType === 'checkbox' || inputType === 'radio') || name === 'select') {
-      if (configBridge) {
+      if (ownerBridge) {
         const click = event('click');
         const change = event('change');
-        if (name === 'button' && (!click || !usesConfigBridge(click))) problems.push('<button> bypasses Config actions');
-        if (name !== 'button' && change && !usesConfigBridge(change)) problems.push(`<${name}> bypasses Config actions`);
+        if (name === 'button' && (!click || !usesOwnerBridge(click))) problems.push('<button> bypasses owner actions');
+        if (name !== 'button' && change && !usesOwnerBridge(change)) problems.push(`<${name}> bypasses owner actions`);
         return;
       }
       const required = name === 'button' ? '.button' : '.change';
@@ -144,6 +147,7 @@ function markupProblems(source: string, ids: Set<string>, configBridge = false):
       problems.push(`<${name}> has no action trigger`);
     }
     if (name === 'ConfirmDialog') {
+      if (ownerBridge && attribute('actionBridge')) return;
       const callback = record(record(attribute('onConfirm')?.value)?.expression)?.name;
       if (typeof callback !== 'string' || !invokes(functions.get(callback)).length) {
         problems.push('<ConfirmDialog> confirms without invoking an action');
@@ -187,7 +191,7 @@ describe('Action API contract of migrated built-in plugins', () => {
           problems.push(`${name}: registers an action outside actions.ts`);
         }
         if (path.endsWith('.svelte')) {
-          problems.push(...markupProblems(source, ids, plugin.dir === 'config').map(problem => `${name}: ${problem}`));
+          problems.push(...markupProblems(source, ids, plugin.dir === 'config' || plugin.dir === 'history').map(problem => `${name}: ${problem}`));
         }
       }
       expect(problems, plugin.dir).toEqual([]);

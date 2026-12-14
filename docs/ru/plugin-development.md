@@ -514,7 +514,7 @@ CE-контракт. Своя версия у хоста — в `plugin-sdk/src/
 | `overlays[]`, `banners[]`, `printerPanels[]` | `id`, `element`; у fleet-поля `defaultSize`, если оно задано, `w` и `h` должны быть положительными целыми |
 | `collapsedBanners[]` | `id`, `banner` (id баннера того же плагина), `element` |
 | `chips[]` | `type`, `provider`, `titleKey`, `element`, `pickerElement` |
-| `hotkeys[]` | `id`, `keys`, `handler`; `scope` ∈ `global`/`dashboard`/`plugin`; `keys` должен разбираться; `allowInInputs`, если задан, — boolean; `when`, если задан, — `editor` или `page-or-editor` и требует `scope: plugin` |
+| `hotkeys[]` | `id`, ровно одно из `handler` или `action`; для action `keys` можно опустить; `scope` ∈ `global`/`dashboard`/`plugin`; заданный `keys` должен разбираться; `allowInInputs`, если задан, — boolean; `when`, если задан, — `editor` или `page-or-editor` и требует `scope: plugin` |
 | `guards[]` | `id`, `handler` и `match` в виде массива |
 | `pages[]`, `widgets[]` | не валидируются структурно (но без `element` ничего не отрисуется) |
 | `extensionPoints[]` | `id` (без `#`/`/`), `kind`, целая `version`; `mode`/`max`/`default` согласованы — см. [surfaces.md](surfaces.md#10-точки-расширения) |

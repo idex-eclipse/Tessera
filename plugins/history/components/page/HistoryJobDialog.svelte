@@ -1,6 +1,8 @@
 <script lang="ts">
   import { usePluginApi } from '../../../../plugin-sdk/src/svelte/index';
+  import type { ActionContext, MpuParams } from '../../../../plugin-sdk/src/types';
 
+  import { runUiAction, type UiActionBridge } from '../../../shared/action-controls';
   import { formatDate, formatSize } from '../../../shared/format';
   import Icon from '../../../shared/icons/Icon.svelte';
   import Loader from '../../../shared/loader/Loader.svelte';
@@ -18,9 +20,12 @@
   let {
     jobId,
     onClose,
+    actionBridge,
   }: {
     jobId: string | null;
     onClose: () => void;
+    /** The History page owns every command in this print card. */
+    actionBridge?: UiActionBridge;
   } = $props();
 
   const api = usePluginApi();
@@ -44,6 +49,15 @@
   let actionError = $state('');
   let confirmDiscard = $state(false);
   let loadSeq = 0;
+
+  /** Resolve the mounted card before running a local or printer operation. */
+  function act(
+    element: Element | null, id: string,
+    run: (context: ActionContext | null, signal: AbortSignal | null) => void | Promise<unknown>,
+    params: Readonly<MpuParams> = {}, target: 'printer' | 'view' = 'view',
+  ): void {
+    runUiAction(actionBridge, element, id, run, params, target);
+  }
 
   const durationUnits = $derived({
     h: i18n.t('history.unit.h'),
@@ -194,23 +208,29 @@
   }
 
   // Empty text intentionally removes the database record through the note helper.
-  async function saveNote(): Promise<void> {
+  async function saveNote(context?: ActionContext | null, signal?: AbortSignal | null): Promise<void> {
     if (!job || noteBusy) return;
+    const selected = job;
+    const owner = context?.printerId ?? printerId;
+    if (owner !== printerId || signal?.aborted) return;
+    const submitted = note;
     noteBusy = true;
     noteError = '';
     try {
       const saved = await saveHistoryNote(
-        api.moonrakerFor(printerId),
-        job.jobId,
-        job.startTime,
-        note,
+        api.moonrakerFor(owner),
+        selected.jobId,
+        selected.startTime,
+        submitted,
         noteExists,
       );
+      if (signal?.aborted || jobId !== selected.jobId || printerId !== owner) return;
       note = saved.text;
       savedNote = saved.text;
       noteExists = saved.exists;
       confirmDiscard = false;
     } catch (error) {
+      if (signal?.aborted || printerId !== owner) return;
       noteError = errorText(error, 'history.detail.noteSaveFailed');
     } finally {
       noteBusy = false;
@@ -218,14 +238,18 @@
   }
 
   // The ordinary proxy request preserves the complete guard chain for print starts.
-  async function reprint(): Promise<void> {
+  async function reprint(context?: ActionContext | null, signal?: AbortSignal | null): Promise<void> {
     if (!job || reprintReason || actionBusy) return;
+    const selected = job;
+    const owner = context?.printerId ?? printerId;
+    if (owner !== printerId || signal?.aborted) return;
     actionBusy = true;
     actionError = '';
     try {
-      await startHistoryReprint(api.moonrakerFor(printerId), job);
-      onClose();
+      await startHistoryReprint(api.moonrakerFor(owner), selected);
+      if (!signal?.aborted && jobId === selected.jobId && printerId === owner) onClose();
     } catch (error) {
+      if (signal?.aborted || printerId !== owner) return;
       actionError = errorText(error, 'history.detail.reprintFailed');
     } finally {
       actionBusy = false;
@@ -245,8 +269,8 @@
   class="job-dialog"
   bind:this={dialog}
   aria-labelledby="history-job-title"
-  oncancel={(event) => { event.preventDefault(); requestClose(); }}
-  onclick={(event) => { if (event.target === dialog) requestClose(); }}
+  oncancel={(event) => { event.preventDefault(); act(dialog, 'close-job', requestClose); }}
+  onclick={(event) => { if (event.target === dialog) act(dialog, 'close-job', requestClose); }}
 >
   <div class="dialog-shell">
     <header class="dialog-header">
@@ -254,7 +278,8 @@
         <h2 id="history-job-title">{i18n.t('history.detail.title')}</h2>
         {#if job}<bdi class="filename">{job.filename}</bdi>{/if}
       </div>
-      <button class="icon-button" aria-label={i18n.t('common.close')} title={i18n.t('common.close')} onclick={requestClose}>
+      <button class="icon-button" aria-label={i18n.t('common.close')} title={i18n.t('common.close')}
+        onclick={(event) => act(event.currentTarget, 'close-job', requestClose)}>
         <Icon name="x" size={20} />
       </button>
     </header>
@@ -264,8 +289,8 @@
         <h3>{i18n.t('history.detail.discardTitle')}</h3>
         <p>{i18n.t('history.detail.discardBody')}</p>
         <div class="discard-actions">
-          <button class="btn secondary" onclick={() => (confirmDiscard = false)}>{i18n.t('common.cancel')}</button>
-          <button class="btn danger" onclick={onClose}>{i18n.t('history.detail.discard')}</button>
+          <button class="btn secondary" onclick={(event) => act(event.currentTarget, 'cancel-discard', () => { confirmDiscard = false; })}>{i18n.t('common.cancel')}</button>
+          <button class="btn danger" onclick={(event) => act(event.currentTarget, 'discard-note', onClose)}>{i18n.t('history.detail.discard')}</button>
         </div>
       </div>
     {:else if loading && !job}
@@ -274,7 +299,7 @@
       <div class="state error" role="alert">
         <Icon name="warning" size={22} />
         <span>{detailError || i18n.t('history.detail.loadFailed')}</span>
-        {#if jobId}<button class="btn secondary" onclick={() => void loadSelectedJob(jobId!, printerId)}>{i18n.t('ft.retry')}</button>{/if}
+        {#if jobId}<button class="btn secondary" onclick={(event) => act(event.currentTarget, 'retry-job', () => loadSelectedJob(jobId!, printerId), { jobId: jobId! })}>{i18n.t('ft.retry')}</button>{/if}
       </div>
     {:else}
       <div class="dialog-body">
@@ -346,7 +371,8 @@
           <textarea id="history-note" bind:value={note} disabled={noteLoading || noteBusy} placeholder={i18n.t('history.detail.notePlaceholder')}></textarea>
           {#if noteError}<p class="inline-error" role="alert">{noteError}</p>{/if}
           <div class="note-actions">
-            <button class="btn secondary" disabled={!dirty || noteLoading || noteBusy} onclick={() => void saveNote()}>
+            <button class="btn secondary" disabled={!dirty || noteLoading || noteBusy}
+              onclick={(event) => act(event.currentTarget, 'save-note', saveNote, { jobId: job?.jobId ?? '' }, 'printer')}>
               <Icon name="save" size={16} />
               {noteBusy ? i18n.t('history.detail.saving') : i18n.t('history.detail.saveNote')}
             </button>
@@ -358,8 +384,9 @@
 
       <footer class="dialog-footer">
         <span class="reprint-hint">{reprintHint()}</span>
-        <button class="btn secondary" onclick={requestClose}>{i18n.t('common.close')}</button>
-        <button class="btn primary" disabled={Boolean(reprintReason) || actionBusy} onclick={() => void reprint()}>
+        <button class="btn secondary" onclick={(event) => act(event.currentTarget, 'close-job', requestClose)}>{i18n.t('common.close')}</button>
+        <button class="btn primary" disabled={Boolean(reprintReason) || actionBusy}
+          onclick={(event) => act(event.currentTarget, 'reprint-job', reprint, { jobId: job?.jobId ?? '' }, 'printer')}>
           <Icon name="print" size={17} />
           {actionBusy ? i18n.t('history.detail.starting') : i18n.t('history.detail.reprint')}
         </button>

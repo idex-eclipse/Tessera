@@ -2,6 +2,7 @@
   import type { Snippet } from 'svelte';
 
   import Icon from './icons/Icon.svelte';
+  import { runUiAction, type UiActionBridge } from './action-controls';
 
   /** Shared shell keeps core fleet dialogs below their nested editors and viewers. */
   let {
@@ -10,6 +11,7 @@
     closeLabel,
     size = 'wide',
     onClose,
+    actionBridge,
     children,
   }: {
     open: boolean;
@@ -17,11 +19,18 @@
     closeLabel: string;
     size?: 'wide' | 'medium';
     onClose: () => void;
+    /** Optional owner route for all dismissal gestures. */
+    actionBridge?: UiActionBridge;
     children: Snippet;
   } = $props();
 
   let dialog: HTMLElement | null = $state(null);
   const titleId = `fleet-dialog-${Math.random().toString(36).slice(2)}`;
+
+  /** Closing by button, backdrop or Escape uses the same mounted action. */
+  function close(element: Element | null): void {
+    runUiAction(actionBridge, element, 'fleet-close', onClose);
+  }
 
   /** Trap keyboard focus while preserving the element that opened the fleet dialog. */
   $effect(() => {
@@ -35,7 +44,7 @@
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopImmediatePropagation();
-        onClose();
+        close(dialog);
         return;
       }
       if (event.key !== 'Tab' || !dialog) return;
@@ -66,7 +75,7 @@
   });
 
   function closeBackdrop(event: MouseEvent): void {
-    if (event.target === event.currentTarget) onClose();
+    if (event.target === event.currentTarget) close(dialog);
   }
 </script>
 
@@ -83,7 +92,7 @@
     >
       <header>
         <h2 id={titleId}>{title}</h2>
-        <button class="close" type="button" aria-label={closeLabel} title={closeLabel} onclick={onClose}>
+        <button class="close" type="button" aria-label={closeLabel} title={closeLabel} onclick={(event) => close(event.currentTarget)}>
           <Icon name="x" size={22} />
         </button>
       </header>

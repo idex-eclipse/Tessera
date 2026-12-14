@@ -258,6 +258,15 @@ async function main(): Promise<void> {
 
     await open(page, app.url, '#/p/mock-ready/history', 'History');
     await page.locator('tr.row-file').filter({ hasText: 'mock-cube.gcode' }).first().waitFor();
+    // History's table, tabs and reset prompt must all invoke their owner actions.
+    await page.locator('.history-tabs-card [data-tab="stats"]').click();
+    await page.locator('.stats-view .stats-combined').waitFor();
+    await page.locator('.history-tabs-card .reset-button').click();
+    await page.locator('.stats-view [role="alertdialog"] .btn-secondary').click();
+    await page.locator('.history-tabs-card [data-tab="history"]').click();
+    await page.locator('.history-view tr.row-file').filter({ hasText: 'mock-cube.gcode' }).first().click();
+    await page.locator('.job-dialog[open]').waitFor();
+    await page.locator('.job-dialog .icon-button').click();
     await open(page, app.url, '#/p/mock-ready/calibrations', 'Saved Profiles');
     await page.getByRole('button', { name: 'Calibrate', exact: true }).click();
     await eventually(() => app.session.ready.objects.bed_mesh?.profile_name === '', 'new bed mesh');

@@ -185,10 +185,12 @@ let {
   let visibleKeys = $derived(
     getVisibleColumns(api, scope, allKeys, scope.startsWith('widget') ? WIDGET_DEFAULTS : PAGE_DEFAULTS, printerId),
   );
+  // An action-owned drag previews locally and writes the new order only on drop.
+  let dragOrder = $state<string[] | null>(null);
   let cols = $derived(
     mode === 'simple'
       ? SIMPLE_COLS
-      : visibleKeys.map((k) => COLUMNS.find((c) => c.key === k)).filter((c): c is ColumnDef => Boolean(c)),
+      : (dragOrder ?? visibleKeys).map((k) => COLUMNS.find((c) => c.key === k)).filter((c): c is ColumnDef => Boolean(c)),
   );
   let COLSPAN = $derived(cols.length);
 
@@ -283,16 +285,28 @@ let {
   // ---------------- column drag reorder (gcode) ----------------
   let colDrag = $state<string | null>(null);
   function onColDragStart(key: string, e: DragEvent): void {
+    if (actionBridge) dragOrder = [...visibleKeys];
     colDrag = key; e.dataTransfer?.setData('text/plain', key);
   }
   function onColDragOver(key: string, e: DragEvent): void {
     e.preventDefault();
     if (!colDrag || colDrag === key || mode === 'simple') return;
-    const order = visibleKeys;
+    const order = dragOrder ?? visibleKeys;
     const from = order.indexOf(colDrag), to = order.indexOf(key);
     if (from < 0 || to < 0) return;
     const next = [...order]; next.splice(from,1); next.splice(to,0,colDrag);
-    setVisibleColumns(api, scope, next, printerId);
+    if (actionBridge) dragOrder = next;
+    else setVisibleColumns(api, scope, next, printerId);
+  }
+
+  /** Persist an action-owned column order after the pointer gesture finishes. */
+  function onColDrop(): void {
+    if (!actionBridge || !dragOrder || !colDrag) return;
+    const next = [...dragOrder];
+    const selectedPrinterId = printerId ?? api.printer.id;
+    act('file-reorder-columns', () => setVisibleColumns(api, scope, next, selectedPrinterId),
+      { order: next.join(',') }, 'printer');
+    dragOrder = null;
   }
 
   // ---------------- rows / menu ----------------
@@ -668,7 +682,8 @@ let {
   function onRowKeydown(e: KeyboardEvent, row: FileRow): void {
     if (!onRowActivate || (e.key !== 'Enter' && e.key !== ' ')) return;
     e.preventDefault();
-    onRowActivate(row as unknown as HistoryJobEntry);
+    const job = row as unknown as HistoryJobEntry;
+    act('file-open-row', () => onRowActivate(job), { jobId: job.jobId });
   }
 
   function onRowRight(e: MouseEvent, name: string, isDir: boolean): void {
@@ -1003,8 +1018,8 @@ let {
                 draggable={mode !== 'simple'}
                 ondragstart={(e) => onColDragStart(col.key, e)}
                 ondragover={(e) => onColDragOver(col.key, e)}
-                ondrop={(e) => e.preventDefault()}
-                ondragend={() => (colDrag = null)}
+                ondrop={(e) => { e.preventDefault(); onColDrop(); }}
+                ondragend={() => { colDrag = null; dragOrder = null; }}
               >
                 <button
                   class="th-btn"
@@ -1050,7 +1065,8 @@ let {
               role={onRowActivate ? 'button' : undefined}
               tabindex={onRowActivate ? 0 : undefined}
               aria-label={onRowActivate ? `${i18n.t('ft.openDetails')}: ${fname}` : undefined}
-              onclick={(e) => act('file-open-row', () => onRowLeft(e, fname, false, f), { root, path: [dataPath, fname].filter(Boolean).join('/') })}
+              onclick={(e) => act('file-open-row', () => onRowLeft(e, fname, false, f),
+                mode === 'history' ? { jobId: (f as unknown as HistoryJobEntry).jobId } : { root, path: [dataPath, fname].filter(Boolean).join('/') })}
               onkeydown={(e) => onRowKeydown(e, f)}
               oncontextmenu={(e) => { e.preventDefault(); act('file-context-menu', () => onRowRight(e, fname, false), { root, path: [dataPath, fname].filter(Boolean).join('/') }); }}
             >

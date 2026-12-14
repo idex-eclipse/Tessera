@@ -3,7 +3,10 @@ import type { PluginManifest } from '../../plugin-sdk/src/types';
 export const historyManifest: PluginManifest = {
   id: '@core/history',
   name: 'History',
-  version: '4.3.0',
+  version: '5.0.0',
+  pluginApi: '1.3',
+  setupActions: 'setupHistoryActions',
+  actions: [{ id: 'open-history', titleKey: 'history.hotkeys.open', target: 'printer', handler: 'openHistory' }],
   entry: '/plugins/history/index.js',
   guards: [
     {
@@ -14,15 +17,15 @@ export const historyManifest: PluginManifest = {
   ],
   hotkeys: [
     // The global shortcut opens History from any page.
-    { id: 'open-history', scope: 'global', keys: 'H', handler: 'hotkeyOpenHistory', titleKey: 'history.hotkeys.open' },
+    { id: 'open-history', scope: 'global', keys: 'H', action: 'open-history', titleKey: 'history.hotkeys.open' },
     // Page shortcuts replace browser search and refresh both retained data sets.
-    { id: 'find-history', scope: 'plugin', keys: 'Ctrl+F', handler: 'hotkeyFindHistory', titleKey: 'history.hotkeys.find' },
-    { id: 'refresh-history', scope: 'plugin', keys: 'Alt+R', handler: 'hotkeyRefreshHistory', titleKey: 'history.hotkeys.refresh' },
+    { id: 'find-history', scope: 'plugin', keys: 'Ctrl+F', action: 'find-history', titleKey: 'history.hotkeys.find' },
+    { id: 'refresh-history', scope: 'plugin', keys: 'Alt+R', action: 'refresh-history', titleKey: 'history.hotkeys.refresh' },
     // Digit shortcuts select built-ins; arrows follow the complete visual tab row.
-    { id: 'tab-history', scope: 'plugin', keys: 'Alt+1', handler: 'hotkeyTabHistory', titleKey: 'history.hotkeys.tabHistory' },
-    { id: 'tab-statistics', scope: 'plugin', keys: 'Alt+2', handler: 'hotkeyTabStatistics', titleKey: 'history.hotkeys.tabStatistics' },
-    { id: 'tab-left', scope: 'plugin', keys: 'Alt+ArrowLeft', handler: 'hotkeyTabLeft', titleKey: 'history.hotkeys.tabLeft' },
-    { id: 'tab-right', scope: 'plugin', keys: 'Alt+ArrowRight', handler: 'hotkeyTabRight', titleKey: 'history.hotkeys.tabRight' },
+    { id: 'tab-history', scope: 'plugin', keys: 'Alt+1', action: 'tab-history', titleKey: 'history.hotkeys.tabHistory' },
+    { id: 'tab-statistics', scope: 'plugin', keys: 'Alt+2', action: 'tab-statistics', titleKey: 'history.hotkeys.tabStatistics' },
+    { id: 'tab-left', scope: 'plugin', keys: 'Alt+ArrowLeft', action: 'tab-left', titleKey: 'history.hotkeys.tabLeft' },
+    { id: 'tab-right', scope: 'plugin', keys: 'Alt+ArrowRight', action: 'tab-right', titleKey: 'history.hotkeys.tabRight' },
   ],
   // Extensions embed into the page: the whole content, either tab body, and an area for extra panels.
   // All points are version 1. The shared FileTable points (file-actions, file-editor, file-viewer) are

@@ -6,12 +6,13 @@
 
   import FileTable from '../../../shared/file-table/FileTable.svelte';
   import FileTableHeaderActions from '../../../shared/file-table/FileTableHeaderActions.svelte';
+  import { runUiAction } from '../../../shared/action-controls';
   import { requestSearchFocus } from '../../../shared/file-table/file-table-state.svelte.ts';
   import type { HistoryJobEntry } from '../../../shared/file-table/use-history-files.svelte.ts';
   import Icon from '../../../shared/icons/Icon.svelte';
   import Tabs, { type TabItem } from '../../../shared/tabs/Tabs.svelte';
 
-  import { HISTORY_SCOPE } from '../../hotkeys.ts';
+  import { HISTORY_SCOPE, historyActionBridge } from '../../actions.ts';
   import { historyUi, selectHistoryTab } from '../../state/page-ui-state.svelte.ts';
   import HistoryJobDialog from './HistoryJobDialog.svelte';
   import StatsPanel from './HistoryStats.svelte';
@@ -19,6 +20,7 @@
   let { params = {} }: { params?: Record<string, string> } = $props();
 
   const api = usePluginApi();
+  const actionBridge = historyActionBridge(api);
   const i18n = api.i18n;
 
   // Re-read on any registry change (plugin enabled/disabled, availability, conflict resolution).
@@ -82,7 +84,8 @@
     lastShowHistorySeq = seq;
     if (activeView === 'history') return;
     selectView('history');
-    void tick().then(() => requestSearchFocus(api, HISTORY_SCOPE));
+    const owner = historyUi.showHistoryPrinterId;
+    void tick().then(() => { if (owner === api.printer.id) requestSearchFocus(api, HISTORY_SCOPE, owner); });
   });
 
   const offPrinter = api.onPrinterChange(() => (selectedJobId = null));
@@ -101,7 +104,7 @@
   {#snippet original()}
     <div class="history-page">
       <div class="history-tabs-card">
-        <Tabs {tabs} active={activeView} onSelect={selectView} label={i18n.t('history.tabsLabel')}>
+        <Tabs {tabs} active={activeView} onSelect={selectView} {actionBridge} label={i18n.t('history.tabsLabel')}>
           {#snippet trailing()}
             {#if activeView === 'history'}
               <!-- History actions share the tab row so the full-height table needs no second header. -->
@@ -110,6 +113,7 @@
                 mode="history"
                 root="history"
                 menuEnabled={false}
+                {actionBridge}
               />
             {:else if activeView === 'stats' && statsOriginal}
               <button
@@ -117,7 +121,10 @@
                 class:active={historyUi.resetDialogOpen}
                 title={i18n.t('stats.reset')}
                 aria-label={i18n.t('stats.reset')}
-                onclick={() => historyUi.resetRequestSeq++}
+                onclick={(event) => runUiAction(actionBridge, event.currentTarget, 'open-reset', (context) => {
+                  historyUi.resetRequestPrinterId = context?.printerId ?? api.printer.id;
+                  historyUi.resetRequestSeq++;
+                })}
               >
                 <Icon name="delete" />
               </button>
@@ -136,15 +143,16 @@
                     menuEnabled={false}
                     onRowActivate={openJob}
                     embedded
+                    {actionBridge}
                   />
-                  <HistoryJobDialog jobId={selectedJobId} onClose={() => (selectedJobId = null)} />
+                  <HistoryJobDialog jobId={selectedJobId} onClose={() => (selectedJobId = null)} {actionBridge} />
                 {/snippet}
               </ExtensionPoint>
             </div>
           {:else if activeView === 'stats'}
             <div class="tab-body stats-view">
               <ExtensionPoint point="panel-stats">
-                {#snippet original()}<StatsPanel />{/snippet}
+                {#snippet original()}<StatsPanel {actionBridge} />{/snippet}
               </ExtensionPoint>
             </div>
           {:else}

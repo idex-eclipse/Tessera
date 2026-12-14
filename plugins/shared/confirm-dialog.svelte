@@ -1,5 +1,7 @@
 <script lang="ts">
   import { useI18n } from '../../plugin-sdk/src/svelte/index';
+  import type { ActionContext } from '../../plugin-sdk/src/types';
+  import { runUiAction, type UiActionBridge } from './action-controls';
 
   let {
     open,
@@ -10,6 +12,7 @@
     danger = false,
     onConfirm,
     onClose,
+    actionBridge,
   }: {
     open: boolean;
     title: string;
@@ -18,22 +21,38 @@
     /** Lets callers localize the shared dialog's dismissal action. */
     cancelLabel?: string;
     danger?: boolean;
-    onConfirm: () => void;
+    onConfirm: (context?: ActionContext | null, signal?: AbortSignal | null) => unknown;
     onClose: () => void;
+    /** Optional owner route for confirmation and dismissal. */
+    actionBridge?: UiActionBridge;
   } = $props();
 
   // Plugin dialogs share the host's current locale, while callers may choose a contextual label.
   const i18n = useI18n();
+
+  /** Confirm through the owner before the dialog disappears; printer work can continue after unmount. */
+  function confirm(element: Element): void {
+    if (!actionBridge) { void onConfirm(); onClose(); return; }
+    runUiAction(actionBridge, element, 'dialog-confirm', (context, signal) => {
+      onClose();
+      return Promise.resolve(onConfirm(context, signal)).then(() => {});
+    }, {}, 'printer');
+  }
+
+  /** Backdrop and cancel share the same owner command. */
+  function close(element: Element): void {
+    runUiAction(actionBridge, element, 'dialog-cancel', onClose);
+  }
 </script>
 
 {#if open}
-  <div class="dialog-backdrop" onclick={onClose} role="presentation"></div>
+  <div class="dialog-backdrop" onclick={(event) => close(event.currentTarget)} role="presentation"></div>
   <div class="dialog" role="alertdialog" aria-modal="true">
     <div class="dialog-header"><h3>{title}</h3></div>
     <div class="dialog-body"><p class="dialog-message">{message}</p></div>
     <div class="dialog-footer">
-      <button class="btn btn-secondary" onclick={onClose}>{cancelLabel ?? i18n.t('common.cancel')}</button>
-      <button class="btn" class:danger onclick={() => { onConfirm(); onClose(); }}>{confirmLabel}</button>
+      <button class="btn btn-secondary" onclick={(event) => close(event.currentTarget)}>{cancelLabel ?? i18n.t('common.cancel')}</button>
+      <button class="btn" class:danger onclick={(event) => confirm(event.currentTarget)}>{confirmLabel}</button>
     </div>
   </div>
 {/if}

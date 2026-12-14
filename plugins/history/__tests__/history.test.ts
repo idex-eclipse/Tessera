@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { MoonrakerProxyHandle, PluginApi } from '../../../plugin-sdk/src/types';
+import type { ActionContext, ActionDefinition, MoonrakerProxyHandle, PluginApi } from '../../../plugin-sdk/src/types';
 import { createHostHotkeys } from '../../../host/src/core/host-hotkeys';
 import { analyzeHotkeys } from '../../../host/src/core/hotkeys';
 import { fakeHostHotkeyDeps } from '../../../host/src/core/__tests__/helpers/host-hotkey-deps';
@@ -17,7 +17,7 @@ import {
 } from '../lib/history-analysis';
 import { loadHistoryNote, saveHistoryNote } from '../lib/history-notes';
 import { guardHistoryOwnerOnly } from '../guards';
-import * as hotkeys from '../hotkeys';
+import { HISTORY_SCOPE, setupHistoryActions } from '../actions';
 import { en } from '../i18n/locales/en';
 import { ru } from '../i18n/locales/ru';
 import { historyManifest } from '../manifest';
@@ -28,8 +28,11 @@ afterEach(() => {
   historyUi.resetDialogOpen = false;
   historyUi.jobDialogOpen = false;
   historyUi.refreshSeq = 0;
+  historyUi.refreshPrinterId = '';
   historyUi.showHistorySeq = 0;
+  historyUi.showHistoryPrinterId = '';
   historyUi.resetRequestSeq = 0;
+  historyUi.resetRequestPrinterId = '';
   historyUi.activeTab = 'history';
   historyUi.tabOrder = ['history', 'stats'];
 });
@@ -233,27 +236,48 @@ describe('guard history-owner-only', () => {
 });
 
 describe('hotkeys', () => {
-  const api = { printer: { id: 'p1' } } as unknown as PluginApi;
+  /** Invoke the registered operation as the host would after accepting a shortcut. */
+  function fixture() {
+    const definitions = new Map<string, ActionDefinition>();
+    const api = { printer: { id: 'p1' }, actions: {
+      register: (definition: ActionDefinition) => {
+        definitions.set(definition.id, definition);
+        return () => { definitions.delete(definition.id); };
+      },
+    } } as unknown as PluginApi;
+    const dispose = setupHistoryActions(api);
+    const context: ActionContext = { printerId: 'p1', pageId: 'history', viewId: 'page', params: {} };
+    const invoke = (id: string) => definitions.get(id)!.execute(context, new AbortController().signal);
+    return { api, context, definitions, invoke, dispose };
+  }
 
-  it('Ctrl+F focuses the history search', () => {
-    const before = getSearchFocusTick(api, 'page:history');
-    hotkeys.hotkeyFindHistory(api);
-    expect(getSearchFocusTick(api, 'page:history')).toBe(before + 1);
+  it('Ctrl+F focuses the history search for the captured printer', () => {
+    const f = fixture();
+    const before = getSearchFocusTick(f.api, HISTORY_SCOPE, 'p1');
+    f.invoke('find-history');
+    expect(getSearchFocusTick(f.api, HISTORY_SCOPE, 'p1')).toBe(before + 1);
     expect(historyUi.showHistorySeq).toBe(1);
+    expect(historyUi.showHistoryPrinterId).toBe('p1');
+    f.dispose();
   });
 
   it('Alt+R refreshes the table and asks the statistics panel to reload', () => {
-    const tick = getRefreshTick(api, 'page:history');
-    hotkeys.hotkeyRefreshHistory(api);
-    expect(getRefreshTick(api, 'page:history')).toBe(tick + 1);
+    const f = fixture();
+    const tick = getRefreshTick(f.api, HISTORY_SCOPE, 'p1');
+    f.invoke('refresh-history');
+    expect(getRefreshTick(f.api, HISTORY_SCOPE, 'p1')).toBe(tick + 1);
     expect(historyUi.refreshSeq).toBe(1);
+    expect(historyUi.refreshPrinterId).toBe('p1');
+    f.dispose();
   });
 
   it('Alt+1 and Alt+2 select the built-in tabs', () => {
-    hotkeys.hotkeyTabStatistics();
+    const f = fixture();
+    f.invoke('tab-statistics');
     expect(historyUi.activeTab).toBe('stats');
-    hotkeys.hotkeyTabHistory();
+    f.invoke('tab-history');
     expect(historyUi.activeTab).toBe('history');
+    f.dispose();
   });
 
   it('moves through built-in and contributed tabs in visual LTR and RTL order', () => {
@@ -272,40 +296,39 @@ describe('hotkeys', () => {
     expect(historyUi.activeTab).toBe('stats');
   });
 
-  it('declares plugin-scoped digit and arrow tab shortcuts with exported handlers', () => {
+  it('declares plugin-scoped digit and arrow shortcuts with registered actions', () => {
+    const f = fixture();
     const tabs = (historyManifest.hotkeys ?? []).filter((entry) => entry.id.startsWith('tab-'));
-    expect(tabs.map((entry) => [entry.keys, entry.scope, entry.handler])).toEqual([
-      ['Alt+1', 'plugin', 'hotkeyTabHistory'],
-      ['Alt+2', 'plugin', 'hotkeyTabStatistics'],
-      ['Alt+ArrowLeft', 'plugin', 'hotkeyTabLeft'],
-      ['Alt+ArrowRight', 'plugin', 'hotkeyTabRight'],
+    expect(tabs.map((entry) => [entry.keys, entry.scope, entry.action])).toEqual([
+      ['Alt+1', 'plugin', 'tab-history'],
+      ['Alt+2', 'plugin', 'tab-statistics'],
+      ['Alt+ArrowLeft', 'plugin', 'tab-left'],
+      ['Alt+ArrowRight', 'plugin', 'tab-right'],
     ]);
     for (const entry of tabs) {
-      expect(typeof (hotkeys as Record<string, unknown>)[entry.handler!], entry.handler).toBe('function');
+      expect(f.definitions.has(entry.action!), entry.action).toBe(true);
     }
+    f.dispose();
   });
 
-  it('stay silent while the reset dialog is open', () => {
+  it('leaves shortcuts unavailable while the reset dialog is open', () => {
+    const f = fixture();
     historyUi.resetDialogOpen = true;
-    const focus = getSearchFocusTick(api, 'page:history');
-    const tick = getRefreshTick(api, 'page:history');
-
-    hotkeys.hotkeyFindHistory(api);
-    hotkeys.hotkeyRefreshHistory(api);
-    hotkeys.hotkeyTabStatistics();
-
-    expect(getSearchFocusTick(api, 'page:history')).toBe(focus);
-    expect(getRefreshTick(api, 'page:history')).toBe(tick);
+    for (const id of ['find-history', 'refresh-history', 'tab-statistics']) {
+      expect(f.definitions.get(id)!.isEnabled?.(f.context), id).toBe(false);
+    }
     expect(historyUi.refreshSeq).toBe(0);
     expect(historyUi.activeTab).toBe('history');
+    f.dispose();
   });
 });
 
 describe('manifest', () => {
-  it('every guard and hotkey handler is exported by the plugin modules', () => {
-    const exported = { ...hotkeys, guardHistoryOwnerOnly } as Record<string, unknown>;
+  it('exports the guard and action setup from the plugin module', () => {
+    const exported = { guardHistoryOwnerOnly, setupHistoryActions } as Record<string, unknown>;
     for (const g of historyManifest.guards ?? []) expect(typeof exported[g.handler]).toBe('function');
-    for (const h of historyManifest.hotkeys ?? []) expect(typeof exported[h.handler!]).toBe('function');
+    expect(historyManifest.setupActions).toBe('setupHistoryActions');
+    expect(historyManifest.hotkeys?.every((hotkey) => hotkey.handler === undefined && Boolean(hotkey.action))).toBe(true);
   });
 
   it('guard matchers equal the destructive methods the guard denies', () => {
@@ -318,7 +341,8 @@ describe('manifest', () => {
   });
 
   it('publishes the additive History feature version without changing extension point versions', () => {
-    expect(historyManifest.version).toBe('4.3.0');
+    expect(historyManifest.version).toBe('5.0.0');
+    expect(historyManifest.pluginApi).toBe('1.3');
     expect(historyManifest.extensionPoints?.every((point) => point.version === 1)).toBe(true);
     expect(historyManifest.printerPanels).toContainEqual(expect.objectContaining({
       id: 'fleet-stats', defaultSize: { w: 4, h: 1 },

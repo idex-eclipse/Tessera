@@ -12,8 +12,11 @@ export const historyUi = $state({
   activeTab: 'history' as string,
   tabOrder: [...HISTORY_BUILTIN_TABS] as string[],
   refreshSeq: 0,
+  refreshPrinterId: '',
   showHistorySeq: 0,
+  showHistoryPrinterId: '',
   resetRequestSeq: 0,
+  resetRequestPrinterId: '',
   resetDialogOpen: false,
   jobDialogOpen: false,
 });

@@ -514,7 +514,7 @@ counts as invalid:
 | `overlays[]`, `banners[]`, `printerPanels[]` | `id`, `element`; a fleet `defaultSize`, if set, needs positive integer `w` and `h` |
 | `collapsedBanners[]` | `id`, `banner` (id of a banner of the same plugin), `element` |
 | `chips[]` | `type`, `provider`, `titleKey`, `element`, `pickerElement` |
-| `hotkeys[]` | `id`, `keys`, `handler`; `scope` ∈ `global`/`dashboard`/`plugin`; `keys` must parse; `allowInInputs`, if set, is a boolean; `when`, if set, is `editor` or `page-or-editor` and requires `scope: plugin` |
+| `hotkeys[]` | `id`, exactly one of `handler` or `action`; `keys` may be omitted for an action; `scope` ∈ `global`/`dashboard`/`plugin`; supplied `keys` must parse; `allowInInputs`, if set, is a boolean; `when`, if set, is `editor` or `page-or-editor` and requires `scope: plugin` |
 | `guards[]` | `id`, `handler`, and `match` as an array |
 | `pages[]`, `widgets[]` | not validated structurally (but nothing is rendered without `element`) |
 | `extensionPoints[]` | `id` (no `#`/`/`), `kind`, integer `version`; `mode`/`max`/`default` consistent with each other — see [surfaces.md](surfaces.md#10-extension-points) |

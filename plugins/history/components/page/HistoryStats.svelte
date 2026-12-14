@@ -2,7 +2,9 @@
   import { onDestroy } from 'svelte';
 
   import { usePluginApi } from '../../../../plugin-sdk/src/svelte/index';
+  import type { ActionContext } from '../../../../plugin-sdk/src/types';
 
+  import type { UiActionBridge } from '../../../shared/action-controls';
   import ConfirmDialog from '../../../shared/confirm-dialog.svelte';
   import { useHistoryFiles } from '../../../shared/file-table/use-history-files.svelte.ts';
 
@@ -11,7 +13,7 @@
   import { historyUi } from '../../state/page-ui-state.svelte.ts';
 
   /** Fleet passes its card printer explicitly; the page follows the active printer. */
-  let { printerId }: { printerId?: string } = $props();
+  let { printerId, actionBridge }: { printerId?: string; actionBridge?: UiActionBridge } = $props();
 
   const api = usePluginApi();
   const i18n = api.i18n;
@@ -47,14 +49,15 @@
     return typeof v === 'number' && Number.isFinite(v) ? v : 0;
   }
 
-  async function load(): Promise<void> {
+  /** Keep each totals response on the printer selected before the request began. */
+  async function load(owner = printerId ?? api.printer.id): Promise<void> {
     const seq = ++loadSeq;
     loading = true;
     try {
       const res = await api
-        .moonrakerFor(printerId ?? api.printer.id)
+        .moonrakerFor(owner)
         .request<{ job_totals?: Record<string, unknown> }>('server.history.totals');
-      if (seq !== loadSeq) return;
+      if (seq !== loadSeq || owner !== (printerId ?? api.printer.id)) return;
       const t = res?.job_totals ?? {};
       totals = {
         totalJobs: n(t.total_jobs),
@@ -64,7 +67,7 @@
         longestPrint: n(t.longest_print),
       };
     } catch {
-      if (seq !== loadSeq) return;
+      if (seq !== loadSeq || owner !== (printerId ?? api.printer.id)) return;
       totals = null;
     } finally {
       if (seq === loadSeq) loading = false;
@@ -77,6 +80,8 @@
     loadSeq++;
     totals = null;
     actionError = '';
+    // A confirmation opened for the previous printer must not reset the new one.
+    resetOpen = false;
     let h;
     try {
       h = api.moonrakerFor(printerId ?? api.printer.id);
@@ -107,12 +112,16 @@
     return `${(value * 100).toFixed(1)}%`;
   }
 
-  async function doReset(): Promise<void> {
+  /** Reset only the action's captured printer and keep guard failures visible. */
+  async function doReset(context?: ActionContext | null, signal?: AbortSignal | null): Promise<void> {
+    const owner = context?.printerId ?? printerId ?? api.printer.id;
+    if (!owner || signal?.aborted) return;
     actionError = '';
     try {
-      await api.moonrakerFor(printerId ?? api.printer.id).request('server.history.reset_totals');
-      await load();
+      await api.moonrakerFor(owner).request('server.history.reset_totals');
+      if (!signal?.aborted && owner === (printerId ?? api.printer.id)) await load(owner);
     } catch (e) {
+      if (signal?.aborted || owner !== (printerId ?? api.printer.id)) return;
       // Guard rejections expose a translated reason; other errors use the generic message.
       const reasonKey = (e as { rejection?: { reasonKey?: string } } | null)?.rejection?.reasonKey;
       actionError = reasonKey ? i18n.t(reasonKey) : i18n.t('stats.resetFailed');
@@ -127,7 +136,7 @@
     const seq = historyUi.refreshSeq;
     if (seq === lastRefreshSeq) return;
     lastRefreshSeq = seq;
-    void load();
+    if (printerId === undefined && historyUi.refreshPrinterId === api.printer.id) void load(historyUi.refreshPrinterId);
   });
 
   // The page-level tab row owns the reset button while this component owns its confirmation flow.
@@ -136,7 +145,7 @@
     const seq = historyUi.resetRequestSeq;
     if (seq === lastResetRequestSeq) return;
     lastResetRequestSeq = seq;
-    resetOpen = true;
+    if (printerId === undefined && historyUi.resetRequestPrinterId === api.printer.id) resetOpen = true;
   });
 
   // Page hotkeys stay inactive behind the reset confirmation dialog.
@@ -261,6 +270,7 @@
   danger
   onConfirm={doReset}
   onClose={() => (resetOpen = false)}
+  {actionBridge}
 />
 
 <style>

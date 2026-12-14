@@ -9,15 +9,7 @@ export const pageIcons: Record<string, string> = {
 };
 
 export { guardHistoryOwnerOnly } from './guards.ts';
-export {
-  hotkeyFindHistory,
-  hotkeyRefreshHistory,
-  hotkeyOpenHistory,
-  hotkeyTabHistory,
-  hotkeyTabStatistics,
-  hotkeyTabLeft,
-  hotkeyTabRight,
-} from './hotkeys.ts';
+export { openHistory, setupHistoryActions } from './actions.ts';
 
 defineMpuElement('mpu-history-page', HistoryPage);
 defineMpuElement('mpu-history-fleet', HistoryFleetPanel);
