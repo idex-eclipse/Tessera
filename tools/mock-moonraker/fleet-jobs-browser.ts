@@ -32,7 +32,8 @@ async function main(): Promise<void> {
     const longName = 'a-very-long-printer-job-name-that-must-ellipsis-without-page-overflow.gcode';
     app.session.error.putFile(`gcodes/${longName}`, Buffer.from('; mock long file\nG28\n'));
 
-    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    // Pin a valid browser locale; some CI environments expose en-US@posix.
+    const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1440, height: 900 } });
     await page.goto(`${app.url}/#/p/mock-ready`);
     await page.getByRole('button', { name: 'Fleet Overview' }).click();
     const cards = page.locator('.fleet-card');

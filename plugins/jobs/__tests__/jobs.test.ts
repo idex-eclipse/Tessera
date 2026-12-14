@@ -1,15 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { PluginApi } from '../../../plugin-sdk/src/types';
+import type { ActionContext, ActionDefinition, PluginApi } from '../../../plugin-sdk/src/types';
 import { createHostHotkeys } from '../../../host/src/core/host-hotkeys';
 import { analyzeHotkeys } from '../../../host/src/core/hotkeys';
 import { fakeHostHotkeyDeps } from '../../../host/src/core/__tests__/helpers/host-hotkey-deps';
 import { configManifest } from '../../config/manifest';
 import { createFileOps } from '../../shared/file-table/file-ops';
-import { getSearchFocusTick } from '../../shared/file-table/file-table-state.svelte';
+import { getRefreshTick, getSearchFocusTick, registerSearchField } from '../../shared/file-table/file-table-state.svelte';
 import { editorUi } from '../../shared/text-editor-dialog/editor-state.svelte';
 import { guardNo3mfPrint } from '../guards';
-import * as hotkeys from '../hotkeys';
+import { JOBS_PAGE_SCOPE, canOpenJobs, openJobs, setupJobsActions } from '../actions';
 import { inspectUrl, is3mf, jobsCustomAction, jobsMenuItems } from '../lib/jobs-menu';
 import { jobsManifest } from '../manifest';
 import { acquireJobsModal, resetJobsModalForTests } from '../state/page-ui-state.svelte';
@@ -124,27 +124,48 @@ describe('jobsCustomAction', () => {
 });
 
 describe('hotkeys', () => {
-  const api = { printer: { id: 'p1' } } as unknown as PluginApi;
+  /** Exercise the same synchronous availability check used before key consumption. */
+  function fixture() {
+    const definitions = new Map<string, ActionDefinition>();
+    const api = { printer: { id: 'p1' }, actions: {
+      register: (definition: ActionDefinition) => {
+        definitions.set(definition.id, definition);
+        return () => { definitions.delete(definition.id); };
+      }, invalidate: () => {},
+    } } as unknown as PluginApi;
+    const dispose = setupJobsActions(api);
+    const context: ActionContext = { printerId: 'p1', pageId: 'jobs', viewId: 'page', params: {} };
+    return { api, context, definitions, dispose };
+  }
 
-  it('Ctrl+F focuses the jobs table search', () => {
-    const before = getSearchFocusTick(api, 'page:gcodes');
-    hotkeys.hotkeyFindJob(api);
-    expect(getSearchFocusTick(api, 'page:gcodes')).toBe(before + 1);
+  it('focuses and refreshes the mounted page table for the captured printer', () => {
+    const f = fixture();
+    expect(f.definitions.get('find-job')!.isEnabled?.(f.context)).toBe(false);
+    const off = registerSearchField(f.api, JOBS_PAGE_SCOPE, 'p1');
+    const beforeFocus = getSearchFocusTick(f.api, JOBS_PAGE_SCOPE, 'p1');
+    const beforeRefresh = getRefreshTick(f.api, JOBS_PAGE_SCOPE, 'p1');
+    expect(f.definitions.get('find-job')!.isEnabled?.(f.context)).toBe(true);
+    f.definitions.get('find-job')!.execute(f.context, new AbortController().signal);
+    f.definitions.get('refresh-jobs')!.execute(f.context, new AbortController().signal);
+    expect(getSearchFocusTick(f.api, JOBS_PAGE_SCOPE, 'p1')).toBe(beforeFocus + 1);
+    expect(getRefreshTick(f.api, JOBS_PAGE_SCOPE, 'p1')).toBe(beforeRefresh + 1);
+    off(); f.dispose();
   });
 
-  it('stay silent while the text editor or the 3MF inspector is open', () => {
-    const before = getSearchFocusTick(api, 'page:gcodes');
-
+  it('does not consume shortcuts while the editor or inspector is open', () => {
+    const f = fixture();
+    const off = registerSearchField(f.api, JOBS_PAGE_SCOPE, 'p1');
     editorUi.openCount = 1;
-    hotkeys.hotkeyFindJob(api);
+    expect(f.definitions.get('find-job')!.isEnabled?.(f.context)).toBe(false);
+    expect(canOpenJobs(f.api, f.context)).toBe(false);
     editorUi.openCount = 0;
-
     const releaseModal = acquireJobsModal();
-    hotkeys.hotkeyFindJob(api);
-    hotkeys.hotkeyRefreshJobs(api);
+    expect(f.definitions.get('find-job')!.isEnabled?.(f.context)).toBe(false);
+    expect(f.definitions.get('refresh-jobs')!.isEnabled?.(f.context)).toBe(false);
+    expect(canOpenJobs(f.api, f.context)).toBe(false);
     releaseModal();
-
-    expect(getSearchFocusTick(api, 'page:gcodes')).toBe(before);
+    expect(canOpenJobs(f.api, f.context)).toBe(true);
+    off(); f.dispose();
   });
 });
 
@@ -155,10 +176,12 @@ describe('manifest', () => {
     ]);
   });
 
-  it('every guard and hotkey handler is exported by the plugin modules', () => {
-    const exported = { ...hotkeys, guardNo3mfPrint } as Record<string, unknown>;
+  it('exports its guard and action handlers', () => {
+    const exported = { guardNo3mfPrint, openJobs, canOpenJobs, setupJobsActions } as Record<string, unknown>;
     for (const g of jobsManifest.guards ?? []) expect(typeof exported[g.handler]).toBe('function');
-    for (const h of jobsManifest.hotkeys ?? []) expect(typeof exported[h.handler!]).toBe('function');
+    for (const a of jobsManifest.actions ?? []) expect(typeof exported[a.handler]).toBe('function');
+    expect(jobsManifest.setupActions).toBe('setupJobsActions');
+    expect(jobsManifest.pluginApi).toBe('1.3');
   });
 
   it('does not conflict with the host keys, nor with the config plugin (same Ctrl+F on different pages)', () => {

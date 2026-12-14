@@ -1015,6 +1015,11 @@ physical arrow still points toward the selected tab. Browsers may reserve `Alt+L
 `@core/jobs` (all `version: 1`; a contribution gets only its own api), since owner version
 `4.0.0`:
 
+Jobs 5.0.0 sends its existing shortcuts, built-in file tables and widget header, Fleet dialog,
+and 3MF inspector commands through Plugin API actions. Existing shortcut IDs and defaults
+remain intact. Printer commands use the printer captured when invoked; replacement extensions
+own their controls.
+
 | Point | kind | mode | Where |
 |---|---|---|---|
 | `widget-table` | element | replacement | the whole body of the Jobs widget (its header with the toolbar stays) |

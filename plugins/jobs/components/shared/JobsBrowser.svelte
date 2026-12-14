@@ -9,28 +9,37 @@
   import type { ThreeMFHandle } from '../../../shared/3mf-parser/types.ts';
 
   import { is3mf, jobsCustomAction, jobsMenuItems } from '../../lib/jobs-menu.ts';
+  import { uploadThreeMFPlate } from '../../lib/three-mf-upload.ts';
   import { acquireJobsModal } from '../../state/page-ui-state.svelte.ts';
+  import { jobsActionBridge } from '../../actions.ts';
+  import { runUiAction } from '../../../shared/action-controls';
 
-  /** Reusable Jobs browser follows the active printer unless fleet supplies a fixed target. */
+  /** Reusable Jobs browser keeps its mounting printer until its parent remounts it. */
   let {
     scope,
     printerId,
     inspectPath,
     showHeaderTitle = true,
     embedded = false,
+    inspectorOnly = false,
   }: {
     scope: string;
     printerId?: string;
     inspectPath?: string;
     showHeaderTitle?: boolean;
     embedded?: boolean;
+    /** A deep-link inspector can outlive a replaced Jobs page table. */
+    inspectorOnly?: boolean;
   } = $props();
 
   const api = usePluginApi();
   const i18n = api.i18n;
-  const targetPrinterId = (): string => printerId ?? api.printer.id;
-  const ops = createFileOps(api, printerId);
-  const klippy = useKlippyState(api, printerId);
+  // A mounted browser keeps one printer even if the active tab changes mid-operation.
+  const pinnedPrinterId = printerId ?? api.printer.id;
+  const ops = createFileOps(api, pinnedPrinterId);
+  const klippy = useKlippyState(api, pinnedPrinterId);
+  const actionBridge = jobsActionBridge(api);
+  let browserEl = $state<HTMLElement | null>(null);
 
   function reasonOf(error: unknown): string | null {
     const reasonKey = (error as { rejection?: { reasonKey?: string } } | null)?.rejection?.reasonKey;
@@ -39,7 +48,7 @@
 
   let printing = $state(false);
   $effect(() => {
-    const target = targetPrinterId();
+    const target = pinnedPrinterId;
     if (!target) return;
     return api.moonrakerFor(target).subscribe(
       { print_stats: ['state'] },
@@ -62,24 +71,27 @@
     return acquireJobsModal();
   });
 
-  async function handleThreeMF(file: File): Promise<void> {
+  async function handleThreeMF(file: File, signal?: AbortSignal | null): Promise<void> {
     inspectorError = '';
     try {
-      inspectorHandle = await openThreeMF(file);
+      const handle = await openThreeMF(file);
+      if (signal?.aborted) return;
+      inspectorHandle = handle;
       inspectorOpen = true;
     } catch {
-      inspectorError = i18n.t('jobs.uploadPrint.parseFailed');
+      if (!signal?.aborted) inspectorError = i18n.t('jobs.uploadPrint.parseFailed');
     }
   }
 
-  async function openThreeMFFromPrinter(ref: FileRef): Promise<void> {
+  async function openThreeMFFromPrinter(ref: FileRef, signal?: AbortSignal | null): Promise<void> {
     inspectorError = '';
     try {
       const blob = await ops.readBlob(ref);
+      if (signal?.aborted) return;
       const name = ref.path.split('/').pop() ?? 'project.3mf';
-      await handleThreeMF(new File([blob], name, { type: 'application/octet-stream' }));
+      await handleThreeMF(new File([blob], name, { type: 'application/octet-stream' }), signal);
     } catch {
-      inspectorError = i18n.t('jobs.uploadPrint.downloadFailed');
+      if (!signal?.aborted) inspectorError = i18n.t('jobs.uploadPrint.downloadFailed');
     }
   }
 
@@ -92,27 +104,23 @@
   });
 
   /** Upload plate G-code first, then route print through guarded Moonraker requests. */
-  async function uploadPlate(plateId: number, print: boolean): Promise<void> {
+  async function uploadPlate(plateId: number, print: boolean, signal?: AbortSignal | null): Promise<void> {
     const handle = inspectorHandle;
-    if (!handle || inspectorBusy || (print && !canPrint)) return;
+    if (!handle || inspectorBusy || signal?.aborted || (print && !canPrint)) return;
     const plate = handle.inspection.plates.find((candidate) => candidate.id === plateId);
     if (!plate?.gcodePath) return;
 
     inspectorBusy = true;
     inspectorError = '';
-    let stage: 'upload' | 'start' = 'upload';
+    // The extraction helper updates this before its guarded print request.
+    const progress: { stage: 'upload' | 'start' } = { stage: 'upload' };
     try {
-      const blob = await handle.plateGcode(plateId);
-      const filename = `${handle.inspection.vendor}_plate${plateId}.gcode`;
-      await ops.upload('gcodes', '', new File([blob], filename, { type: 'application/octet-stream' }));
-      if (print) {
-        stage = 'start';
-        await ops.startPrint({ root: 'gcodes', path: filename, isDir: false });
-      }
+      const completed = await uploadThreeMFPlate(handle, plateId, print, ops, signal, () => { progress.stage = 'start'; });
+      if (!completed) return;
       inspectorOpen = false;
       inspectorHandle = null;
     } catch (error) {
-      inspectorError = stage === 'start'
+      if (!signal?.aborted) inspectorError = progress.stage === 'start'
         ? (reasonOf(error) ?? i18n.t('jobs.uploadPrint.startFailed'))
         : i18n.t('jobs.uploadPrint.uploadFailed');
     } finally {
@@ -120,12 +128,13 @@
     }
   }
 
-  async function handleAction(id: string, ref: FileRef): Promise<void> {
+  async function handleAction(id: string, ref: FileRef, signal?: AbortSignal | null): Promise<void> {
+    if (signal?.aborted) return;
     if (id === 'print' && is3mf(ref.path)) {
-      await openThreeMFFromPrinter(ref);
+      await openThreeMFFromPrinter(ref, signal);
       return;
     }
-    await jobsCustomAction(api, ops, id, ref, klippy.ready, targetPrinterId());
+    await jobsCustomAction(api, ops, id, ref, klippy.ready, pinnedPrinterId);
   }
 
   let canPrint = $derived(klippy.ready && !printing);
@@ -138,20 +147,23 @@
   );
 </script>
 
-<div class="jobs-browser">
-  <FileTable
-    root="gcodes"
-    {scope}
-    mode="gcode"
-    showAdd
-    title={i18n.t('jobs.title')}
-    {showHeaderTitle}
-    {embedded}
-    {printerId}
-    menuItems={(ref, isDir) => jobsMenuItems(i18n, ref, isDir, klippy.ready)}
-    onAction={handleAction}
-    onThreeMF={handleThreeMF}
-  />
+<div class="jobs-browser" class:inspector-only={inspectorOnly} bind:this={browserEl}>
+  {#if !inspectorOnly}
+    <FileTable
+      root="gcodes"
+      {scope}
+      mode="gcode"
+      showAdd
+      title={i18n.t('jobs.title')}
+      {showHeaderTitle}
+      {embedded}
+      printerId={pinnedPrinterId}
+      {actionBridge}
+      menuItems={(ref, isDir) => jobsMenuItems(i18n, ref, isDir, klippy.ready)}
+      onAction={handleAction}
+      onThreeMF={handleThreeMF}
+    />
+  {/if}
 
   <ThreeMFInspector
     open={inspectorOpen}
@@ -160,18 +172,19 @@
     {canPrint}
     {printHint}
     t={i18n.t}
+    {actionBridge}
     onClose={() => {
       inspectorOpen = false;
       inspectorHandle = null;
     }}
-    onUpload={(plateId) => void uploadPlate(plateId, false)}
-    onUploadAndPrint={(plateId) => void uploadPlate(plateId, true)}
+    onUpload={(plateId, signal) => uploadPlate(plateId, false, signal)}
+    onUploadAndPrint={(plateId, signal) => uploadPlate(plateId, true, signal)}
   />
 
   {#if inspectorError}
     <div class="error-toast" role="alert">
       <span>{inspectorError}</span>
-      <button class="error-close" type="button" onclick={() => (inspectorError = '')} aria-label={i18n.t('common.close')}>×</button>
+      <button class="error-close" type="button" onclick={() => runUiAction(actionBridge, browserEl, 'tmf-error-close', () => { inspectorError = ''; })} aria-label={i18n.t('common.close')}>×</button>
     </div>
   {/if}
 </div>
@@ -182,6 +195,8 @@
     min-width: 0;
     min-height: 0;
   }
+  /* The deep-link inspector is fixed-position and must not consume page height. */
+  .inspector-only { height: 0; }
   .error-toast {
     position: fixed;
     z-index: 400;

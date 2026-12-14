@@ -11,7 +11,7 @@ export const pageIcons: Record<string, string> = {
 };
 
 export { guardNo3mfPrint } from './guards.ts';
-export { hotkeyFindJob, hotkeyRefreshJobs, hotkeyOpenJobs } from './hotkeys.ts';
+export { openJobs, canOpenJobs, setupJobsActions } from './actions.ts';
 
 defineMpuElement('mpu-jobs-page', JobsPage);
 defineMpuElement('mpu-jobs-widget', JobsWidget);

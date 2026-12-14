@@ -70,13 +70,13 @@ let {
   showHeaderTitle?: boolean;
   showAdd?: boolean;
   menuItems?: (ref: FileRef, isDir: boolean) => ContextMenuItem[];
-  onAction?: (id: string, ref: FileRef) => void | Promise<void>;
+  onAction?: (id: string, ref: FileRef, signal?: AbortSignal | null) => void | Promise<void>;
   headerExtra?: Snippet | null;
   menuEnabled?: boolean;
   onRowActivate?: ((entry: HistoryJobEntry) => void) | null;
   /** Removes duplicate card chrome when the table fills an existing tab card. */
   embedded?: boolean;
-  onThreeMF?: ((file: File) => void) | null;  // НОВОЕ
+  onThreeMF?: ((file: File, signal?: AbortSignal | null) => void | Promise<void>) | null;
   /** Config delegates its built-in file surfaces to a persistent plugin overlay. */
   onOpenFile?: (ref: FileRef, options?: { compare?: boolean; attemptBackup?: FileRef | null }) => void | Promise<void>;
   onHasUnsavedEditor?: () => boolean;
@@ -826,7 +826,7 @@ let {
     };
   });
 
-  async function handleMenuSelect(id: string): Promise<void> {
+  async function handleMenuSelect(id: string, signal?: AbortSignal | null): Promise<void> {
     if (!menu) return;
     const ref = menu.ref;
     try {
@@ -844,9 +844,9 @@ let {
         // `file-actions` contribution: the extension gets the file it was invoked on (typed context).
         await api.extensions.invoke(id.slice('ext:'.length), { root: ref.root, path: ref.path, isDir: ref.isDir });
       }
-      else await onAction?.(id, ref);
+      else if (!signal?.aborted) await onAction?.(id, ref, signal);
     } catch (e) {
-      setNotice(api, scope, errText(e), printerId);
+      if (!signal?.aborted) setNotice(api, scope, errText(e), printerId);
     }
   }
 
@@ -1121,7 +1121,7 @@ let {
 
   {#if menu}
     <ContextMenu x={menu.x} y={menu.y} items={items}
-      onSelect={(id) => act(id.startsWith('ext:') ? 'file-extension' : `file-${id}`, () => handleMenuSelect(id),
+      onSelect={(id) => act(id.startsWith('ext:') ? 'file-extension' : `file-${id}`, (signal) => handleMenuSelect(id, signal),
         { root: menu!.ref.root, path: menu!.ref.path, command: id }, 'printer')}
       onClose={() => act('file-close-menu', () => { menu = null; })} />
   {/if}

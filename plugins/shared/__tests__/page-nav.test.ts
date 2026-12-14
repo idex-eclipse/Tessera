@@ -9,7 +9,7 @@ import { gcodePreviewManifest } from '../../gcode-preview/manifest';
 import { configManifest } from '../../config/manifest';
 import { openHistory } from '../../history/actions';
 import { historyManifest } from '../../history/manifest';
-import * as jobs from '../../jobs/hotkeys';
+import { openJobs } from '../../jobs/actions';
 import { jobsManifest } from '../../jobs/manifest';
 import * as system from '../../system/hotkeys';
 import { systemManifest } from '../../system/manifest';
@@ -42,7 +42,6 @@ describe('openPluginPage', () => {
 
 /** Legacy global page shortcuts still export a handler from their module. */
 const OPEN_PAGE_KEYS: Array<[PluginManifest, Record<string, unknown>, string, string, string, string]> = [
-  [jobsManifest, jobs, 'open-jobs', 'J', 'hotkeyOpenJobs', 'jobs'],
   [systemManifest, system, 'open-machine', 'M', 'hotkeyOpenMachine', 'machine'],
 ];
 
@@ -79,6 +78,16 @@ it('opens History for the printer captured by its action', () => {
   });
   openHistory(api('other'), { printerId: 'printer-1', pageId: null, viewId: null, params: {} });
   expect(location.hash).toBe('#/p/printer-1/history');
+});
+
+it('opens Jobs for the printer captured by its action', () => {
+  const location = { hash: '' };
+  vi.stubGlobal('location', location);
+  expect(jobsManifest.hotkeys?.find(key => key.id === 'open-jobs')).toMatchObject({
+    scope: 'global', keys: 'J', action: 'open-jobs',
+  });
+  openJobs(api('other'), { printerId: 'printer-1', pageId: null, viewId: null, params: {} });
+  expect(location.hash).toBe('#/p/printer-1/jobs');
 });
 
 it('opens Calibrations on the printer captured by its action', () => {

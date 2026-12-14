@@ -1,7 +1,7 @@
 <script lang="ts">
   import { ExtensionPoint, usePluginApi } from '../../../../plugin-sdk/src/svelte/index';
 
-  import { JOBS_PAGE_SCOPE } from '../../hotkeys.ts';
+  import { JOBS_PAGE_SCOPE } from '../../actions.ts';
   import JobsBrowser from '../shared/JobsBrowser.svelte';
 
   let { params = {} }: { params?: Record<string, string> } = $props();
@@ -24,7 +24,10 @@
         <div class="slot-table">
           <ExtensionPoint point="panel-table">
             {#snippet original()}
-              <JobsBrowser scope={JOBS_PAGE_SCOPE} inspectPath={params.inspect} />
+              {#key api.printer.id}
+                <!-- Remount file operations when the active printer changes. -->
+              <JobsBrowser scope={JOBS_PAGE_SCOPE} printerId={api.printer.id} />
+              {/key}
             {/snippet}
           </ExtensionPoint>
         </div>
@@ -37,6 +40,12 @@
       </div>
     {/snippet}
   </ExtensionPoint>
+  {#if params.inspect}
+    {#key `${api.printer.id}:${params.inspect}`}
+      <!-- Deep links remain available when an extension replaces the page content. -->
+      <JobsBrowser scope={JOBS_PAGE_SCOPE} printerId={api.printer.id} inspectPath={params.inspect} inspectorOnly />
+    {/key}
+  {/if}
 </div>
 
 <style>

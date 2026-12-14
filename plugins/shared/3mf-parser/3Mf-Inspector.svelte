@@ -5,6 +5,7 @@
   // управляет плагин-потребитель через колбэки и флаги busy/canPrint.
   import type { ThreeMFHandle, ThreeMFPlate, ThreeMFWarningCode } from './types';
   import { prettifyObjectName } from './parser';
+  import { runUiAction, type UiActionBridge } from '../action-controls';
 
   let {
     open = false,
@@ -16,6 +17,7 @@
     onClose,
     onUpload,
     onUploadAndPrint,
+    actionBridge,
   }: {
     open: boolean;
     handle: ThreeMFHandle | null;
@@ -24,15 +26,27 @@
     printHint?: string;
     t: (key: string, params?: Record<string, string | number>) => string;
     onClose: () => void;
-    onUpload: (plateId: number) => void;
-    onUploadAndPrint: (plateId: number) => void;
+    onUpload: (plateId: number, signal?: AbortSignal | null) => void | Promise<void>;
+    onUploadAndPrint: (plateId: number, signal?: AbortSignal | null) => void | Promise<void>;
+    /** The owning plugin may route inspector gestures through its action registry. */
+    actionBridge?: UiActionBridge;
   } = $props();
 
   let thumbs = $state<Record<number, string>>({});
+  let dialogEl = $state<HTMLElement | null>(null);
 
-  const requestClose = () => {
-    if (!busy) onClose();   // во время freeze закрытие заблокировано
+  /** Keep backdrop, button and Escape on one owner action. */
+  const requestClose = (element: Element | null = dialogEl) => {
+    if (!busy) runUiAction(actionBridge, element, 'tmf-close', onClose);
   };
+
+  /** The plate ID is copied before the asynchronous owner action begins. */
+  function requestPlate(plateId: number, print: boolean): void {
+    if (busy) return;
+    runUiAction(actionBridge, dialogEl, print ? 'tmf-upload-print' : 'tmf-upload',
+      (_context, signal) => print ? onUploadAndPrint(plateId, signal) : onUpload(plateId, signal),
+      { plateId: String(plateId) }, 'printer', print ? 'tmf.uploadPrint' : 'tmf.upload');
+  }
 
   // Превью тянем лениво и только пока оверлей открыт; object URL гасим
   // ровно один раз в cleanup эффекта (close/unmount), без двойного revoke.
@@ -63,7 +77,12 @@
   $effect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') requestClose();
+      // Only the topmost dialog owns Escape when Fleet or a confirmation is underneath.
+      if (e.key !== 'Escape' || busy) return;
+      const topmost = Array.from(document.querySelectorAll<HTMLElement>('[aria-modal="true"]')).at(-1);
+      if (topmost !== dialogEl) return;
+      e.preventDefault();
+      requestClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -107,15 +126,15 @@
 
 {#if open && handle}
   {@const ins = handle.inspection}
-  <div class="dialog-backdrop" onclick={requestClose} role="presentation"></div>
-  <div class="dialog" role="dialog" aria-modal="true" aria-label={t('tmf.title')}>
+  <div class="dialog-backdrop" onclick={() => requestClose()} role="presentation"></div>
+  <div bind:this={dialogEl} class="dialog" role="dialog" aria-modal="true" aria-label={t('tmf.title')}>
     <div class="dialog-header">
       <h3>{t('tmf.title')}</h3>
       <div class="header-side">
         {#if ins.slicerVersion}
           <span class="badge">{ins.vendor === 'unknown' ? t('tmf.vendor.unknown') : ins.vendor} {ins.slicerVersion}</span>
         {/if}
-        <button class="icon-btn" onclick={requestClose} aria-label={t('tmf.close')}>×</button>
+        <button class="icon-btn" onclick={(event) => requestClose(event.currentTarget)} aria-label={t('tmf.close')}>×</button>
       </div>
     </div>
 
@@ -186,7 +205,7 @@
             <button
               class="btn btn-secondary"
               disabled={busy || !p.gcodePath}
-              onclick={() => onUpload(p.id)}
+              onclick={() => requestPlate(p.id, false)}
             >
               {t('tmf.upload')}
             </button>
@@ -194,7 +213,7 @@
               class="btn"
               disabled={busy || !canPrint || !p.gcodePath}
               title={canPrint ? '' : printHint}
-              onclick={() => onUploadAndPrint(p.id)}
+              onclick={() => requestPlate(p.id, true)}
             >
               {t('tmf.uploadPrint')}
             </button>
@@ -208,7 +227,7 @@
 <style>
   .dialog-backdrop { position: fixed; inset: 0; background: var(--bg-overlay); z-index: 300; }
   .dialog {
-    position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    position: fixed; inset-inline: 0; top: 50%; margin-inline: auto; transform: translateY(-50%);
     width: 90%; max-width: 560px; max-height: 82vh; display: flex; flex-direction: column;
     background: var(--bg-surface); border-radius: var(--radius-lg);
     box-shadow: var(--shadow-lg); z-index: 301; overflow: hidden;
@@ -258,6 +277,13 @@
   .dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
   .actions { display: flex; flex-direction: column; gap: var(--space-sm); flex-shrink: 0; }
   .btn { padding: var(--space-sm) var(--space-lg); border: none; border-radius: var(--radius-md); font-size: var(--font-size-md); cursor: pointer; }
+  /* Stack plate controls when translated labels need more room on narrow screens. */
+  @media (max-width: 600px) {
+    .plate { grid-template-columns: 72px minmax(0, 1fr); }
+    .thumb, .thumb-empty { width: 72px; height: 72px; }
+    .actions { grid-column: 1 / -1; flex-direction: row; flex-wrap: wrap; }
+    .btn { min-height: 44px; flex: 1 1 150px; }
+  }
   .btn:disabled { opacity: 0.5; cursor: not-allowed; }
   .btn-secondary { background: var(--bg-surface-hover); color: var(--text-primary); }
 </style>

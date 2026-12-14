@@ -4,7 +4,10 @@ import { fileTablePoints } from '../shared/file-table/extension-points';
 export const jobsManifest: PluginManifest = {
   id: '@core/jobs',
   name: 'Jobs',
-  version: '4.1.0',
+  version: '5.0.0',
+  pluginApi: '1.3',
+  setupActions: 'setupJobsActions',
+  actions: [{ id: 'open-jobs', titleKey: 'jobs.hotkeys.open', target: 'printer', handler: 'openJobs', isEnabled: 'canOpenJobs' }],
   entry: '/plugins/jobs/index.js',
   pages: [
     { 
@@ -42,11 +45,10 @@ export const jobsManifest: PluginManifest = {
   ],
 
   hotkeys: [
-    // открыть страницу плагина с любой страницы
-    { id: 'open-jobs', scope: 'global', keys: 'J', handler: 'hotkeyOpenJobs', titleKey: 'jobs.hotkeys.open' },
-    // Ctrl+F вместо поиска браузера → поиск файлов; Alt+R → обновить список
-    { id: 'find-job', scope: 'plugin', keys: 'Ctrl+F', handler: 'hotkeyFindJob', titleKey: 'jobs.hotkeys.find' },
-    { id: 'refresh-jobs', scope: 'plugin', keys: 'Alt+R', handler: 'hotkeyRefreshJobs', titleKey: 'jobs.hotkeys.refresh' },
+    // Existing binding IDs preserve the user's shortcut overrides.
+    { id: 'open-jobs', scope: 'global', keys: 'J', action: 'open-jobs', titleKey: 'jobs.hotkeys.open' },
+    { id: 'find-job', scope: 'plugin', keys: 'Ctrl+F', action: 'find-job', titleKey: 'jobs.hotkeys.find' },
+    { id: 'refresh-jobs', scope: 'plugin', keys: 'Alt+R', action: 'refresh-jobs', titleKey: 'jobs.hotkeys.refresh' },
   ],
 
   // Extensions embed into the dashboard widget and the page. All points are version 1.

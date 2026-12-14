@@ -13,6 +13,8 @@ import * as previewActions from '../../gcode-preview/actions';
 import { gcodePreviewManifest } from '../../gcode-preview/manifest';
 import * as historyActions from '../../history/actions';
 import { historyManifest } from '../../history/manifest';
+import * as jobsActions from '../../jobs/actions';
+import { jobsManifest } from '../../jobs/manifest';
 
 const pluginsDir = fileURLToPath(new URL('../..', import.meta.url));
 
@@ -22,6 +24,7 @@ const migrated: Array<{ dir: string; manifest: PluginManifest; actions: Record<s
   { dir: 'gcode-preview', manifest: gcodePreviewManifest, actions: previewActions },
   { dir: 'config', manifest: configManifest, actions: configActions },
   { dir: 'history', manifest: historyManifest, actions: historyActions },
+  { dir: 'jobs', manifest: jobsManifest, actions: jobsActions },
 ];
 
 /** Lists source files recursively while leaving tests and generated output out of the contract. */
@@ -191,7 +194,7 @@ describe('Action API contract of migrated built-in plugins', () => {
           problems.push(`${name}: registers an action outside actions.ts`);
         }
         if (path.endsWith('.svelte')) {
-          problems.push(...markupProblems(source, ids, plugin.dir === 'config' || plugin.dir === 'history').map(problem => `${name}: ${problem}`));
+          problems.push(...markupProblems(source, ids, plugin.dir === 'config' || plugin.dir === 'history' || plugin.dir === 'jobs').map(problem => `${name}: ${problem}`));
         }
       }
       expect(problems, plugin.dir).toEqual([]);

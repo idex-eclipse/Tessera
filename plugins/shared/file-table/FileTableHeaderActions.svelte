@@ -29,7 +29,7 @@
     showAdd?: boolean;
     menuEnabled?: boolean;
     printerId?: string;
-    onThreeMF?: ((file: File) => void) | null;  // НОВОЕ
+    onThreeMF?: ((file: File, signal?: AbortSignal | null) => void | Promise<void>) | null;
     /** The owning plugin may route toolbar commands through its action registry. */
     actionBridge?: UiActionBridge;
   } = $props();
@@ -125,9 +125,9 @@
     try {
       for (const f of Array.from(list)) {
         if (signal?.aborted) return;
-        // Перехват .3mf файлов — открываем инспектор вместо загрузки
+        // Parsing belongs to the same action as the file selection and upload batch.
         if (f.name.toLowerCase().endsWith('.3mf') && onThreeMF) {
-          onThreeMF(f);
+          await onThreeMF(f, signal);
           continue;
         }
         await selectedOps.upload(root, dir, f);

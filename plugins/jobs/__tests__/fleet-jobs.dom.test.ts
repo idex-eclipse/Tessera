@@ -1,8 +1,9 @@
 import { flushSync, mount, unmount } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
 
-import type { PluginApi } from '../../../plugin-sdk/src/types';
+import type { ActionDefinition, PluginApi } from '../../../plugin-sdk/src/types';
 import JobsFleetPanel from '../components/fleet/JobsFleetPanel.svelte';
+import { setupJobsActions } from '../actions';
 
 vi.mock('../../../plugin-sdk/src/svelte/index', () => ({ useWidget: () => null }));
 vi.mock('../components/shared/JobsBrowser.svelte', async () => ({
@@ -11,6 +12,7 @@ vi.mock('../components/shared/JobsBrowser.svelte', async () => ({
 
 /** Mount a fleet launcher whose active and card printers differ. */
 function setup() {
+  const definitions = new Map<string, ActionDefinition>();
   const api = {
     printer: { id: 'active', name: 'Active' },
     printers: [{ id: 'active', name: 'Active' }, { id: 'target', name: 'Printer B' }],
@@ -19,7 +21,20 @@ function setup() {
       t: (key: string, params?: Record<string, string>) => key === 'jobs.fleetDialogTitle'
         ? `Jobs — ${params?.name}` : key,
     },
+    actions: {
+      register: (definition: ActionDefinition) => {
+        definitions.set(definition.id, definition);
+        return () => { definitions.delete(definition.id); };
+      },
+      view: (_element: Element) => ({ invoke: async (id: string, params: Record<string, string>) => {
+        const definition = definitions.get(id)!;
+        await definition.execute({ printerId: 'target', pageId: null, viewId: 'fleet', params }, new AbortController().signal);
+        return 'done';
+      } }),
+      invalidate: () => {},
+    },
   } as unknown as PluginApi;
+  const dispose = setupJobsActions(api);
   const target = document.createElement('div');
   document.body.appendChild(target);
   const component = mount(JobsFleetPanel, {
@@ -27,7 +42,7 @@ function setup() {
     props: { mpuApi: api, mpuParams: { printerId: 'target' } },
   });
   flushSync();
-  return { target, stop: () => { unmount(component); target.remove(); } };
+  return { target, stop: () => { unmount(component); target.remove(); dispose(); } };
 }
 
 describe('fleet Jobs dialog', () => {
