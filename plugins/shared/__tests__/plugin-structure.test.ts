@@ -35,15 +35,15 @@ const PLUGIN_EXTRA_FILES: Record<string, string[]> = {
   system: ['fleet-index.ts'],
 };
 
-/** widgets-core is a bundle of tiles: each tile is laid out like a plugin, minus index/i18n/icons. */
+/** Widget tiles own their actions; the bundle root wires them through one shared control helper. */
 const TILE_ROOT = {
-  files: new Set(['manifest.ts', 'types.ts']),
+  files: new Set(['manifest.ts', 'types.ts', 'actions.ts']),
   dirs: new Set(['__tests__', 'components', 'data', 'state', 'lib']),
 };
 const BUNDLES = new Set(['widgets-core']);
 const BUNDLE_ROOT = {
   // Cross-widget Fleet contributions need one coordinator at the bundle root.
-  files: new Set(['index.ts', 'manifest.ts', 'notifications.ts', 'fleet-contributions.ts']),
+  files: new Set(['index.ts', 'manifest.ts', 'notifications.ts', 'fleet-contributions.ts', 'actions.ts', 'action-controls.ts']),
   dirs: new Set(['__tests__', 'i18n']),
 };
 

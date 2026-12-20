@@ -1,5 +1,8 @@
 import { defineMpuElement } from '../../plugin-sdk/src/element/define-element';
 
+/** Migrated widget features register their actions before any surface mounts. */
+export { setupWidgetsCoreActions } from './actions';
+
 /** TEMPERATURE */
 // Widget
 import TemperatureGraphWidget from './temperature/components/widgets/Temperature/TemperatureGraphWidget.svelte';

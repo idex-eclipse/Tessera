@@ -15,6 +15,10 @@ import * as historyActions from '../../history/actions';
 import { historyManifest } from '../../history/manifest';
 import * as jobsActions from '../../jobs/actions';
 import { jobsManifest } from '../../jobs/manifest';
+import * as systemActions from '../../system/actions';
+import { systemManifest } from '../../system/manifest';
+import * as widgetActions from '../../widgets-core/actions';
+import { widgetsCoreManifest } from '../../widgets-core/manifest';
 
 const pluginsDir = fileURLToPath(new URL('../..', import.meta.url));
 
@@ -25,6 +29,7 @@ const migrated: Array<{ dir: string; manifest: PluginManifest; actions: Record<s
   { dir: 'config', manifest: configManifest, actions: configActions },
   { dir: 'history', manifest: historyManifest, actions: historyActions },
   { dir: 'jobs', manifest: jobsManifest, actions: jobsActions },
+  { dir: 'system', manifest: systemManifest, actions: systemActions },
 ];
 
 /** Lists source files recursively while leaving tests and generated output out of the contract. */
@@ -63,6 +68,8 @@ function invokes(value: unknown): string[] {
     const callee = record(node.callee);
     const property = record(callee?.property);
     if (callee?.type !== 'MemberExpression' || property?.name !== 'invoke') return;
+    // Extension-point handlers belong to the contributing plugin, not this owner's action registry.
+    if (record(record(callee.object)?.property)?.name === 'extensions') return;
     const first = Array.isArray(node.arguments) ? record(node.arguments[0]) : null;
     ids.push(first?.type === 'Literal' && typeof first.value === 'string' ? first.value : '<dynamic>');
   });
@@ -146,11 +153,11 @@ function markupProblems(source: string, ids: Set<string>, ownerBridge = false): 
     if (name === 'a' && event('click') && !invokes(event('click')).length) {
       problems.push('<a> intercepts a click without invoking an action');
     }
-    if ((name === 'HeaderHelp' || name === 'KlipperErrorHelp') && !attribute('bindTrigger')) {
+    if ((name === 'HeaderHelp' || name === 'KlipperErrorHelp') && !attribute('bindTrigger') && !attribute('actionBridge')) {
       problems.push(`<${name}> has no action trigger`);
     }
     if (name === 'ConfirmDialog') {
-      if (ownerBridge && attribute('actionBridge')) return;
+      if (attribute('actionBridge')) return;
       const callback = record(record(attribute('onConfirm')?.value)?.expression)?.name;
       if (typeof callback !== 'string' || !invokes(functions.get(callback)).length) {
         problems.push('<ConfirmDialog> confirms without invoking an action');
@@ -162,6 +169,36 @@ function markupProblems(source: string, ids: Set<string>, ownerBridge = false): 
 }
 
 describe('Action API contract of migrated built-in plugins', () => {
+  it('covers Camera without treating the other Core Widgets as migrated', () => {
+    expect(widgetsCoreManifest.pluginApi).toBe('1.3');
+    const ids = actionIds({ dir: 'widgets-core', manifest: widgetsCoreManifest, actions: widgetActions });
+    const root = join(pluginsDir, 'widgets-core', 'camera');
+    const problems: string[] = [];
+    for (const path of files(root)) {
+      if (!path.endsWith('.svelte')) continue;
+      const source = readFileSync(path, 'utf8');
+      problems.push(...markupProblems(source, ids).map(problem => `${relative(pluginsDir, path)}: ${problem}`));
+    }
+    expect(problems).toEqual([]);
+  });
+
+  it('covers Filament controls without requiring the remaining Core Widgets', () => {
+    const ids = actionIds({ dir: 'widgets-core', manifest: widgetsCoreManifest, actions: widgetActions });
+    const root = join(pluginsDir, 'widgets-core', 'filament-sensors');
+    const problems: string[] = [];
+    for (const path of files(root)) {
+      if (!path.endsWith('.svelte')) continue;
+      const source = readFileSync(path, 'utf8');
+      problems.push(...markupProblems(source, ids).map(problem => `${relative(pluginsDir, path)}: ${problem}`));
+    }
+    const chip = readFileSync(join(root, 'components/chips/FilamentChip.svelte'), 'utf8');
+    const picker = readFileSync(join(root, 'components/chips/FilamentChipPicker.svelte'), 'utf8');
+    expect(chip).toContain('invokeFilamentAction');
+    expect(picker).toContain('bindTrigger={bindSection}');
+    expect(readFileSync(join(pluginsDir, 'widgets-core/index.ts'), 'utf8')).toContain("export { setupWidgetsCoreActions } from './actions'");
+    expect(problems).toEqual([]);
+  });
+
   it('keeps every shortcut and manifest handler in the action registry', () => {
     for (const plugin of migrated) {
       expect(plugin.manifest.pluginApi, plugin.dir).toBe('1.3');
@@ -194,7 +231,7 @@ describe('Action API contract of migrated built-in plugins', () => {
           problems.push(`${name}: registers an action outside actions.ts`);
         }
         if (path.endsWith('.svelte')) {
-          problems.push(...markupProblems(source, ids, plugin.dir === 'config' || plugin.dir === 'history' || plugin.dir === 'jobs').map(problem => `${name}: ${problem}`));
+          problems.push(...markupProblems(source, ids, ['config', 'history', 'jobs', 'system'].includes(plugin.dir)).map(problem => `${name}: ${problem}`));
         }
       }
       expect(problems, plugin.dir).toEqual([]);

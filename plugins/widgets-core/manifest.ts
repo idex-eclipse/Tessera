@@ -14,7 +14,9 @@ import { sliderPoints } from '../shared/slider-field/extension-points';
 export const widgetsCoreManifest: PluginManifest = {
   id: '@core/widgets',
   name: 'Core Widgets',
-  version: '3.6.0',
+  version: '4.0.0',
+  pluginApi: '1.3',
+  setupActions: 'setupWidgetsCoreActions',
   entry: '/plugins/widgets-core/index.js',
   // This version of System owns the Fleet Health extension contract used below.
   dependencies: { '@core/system': '5.3.0' },
@@ -32,8 +34,8 @@ export const widgetsCoreManifest: PluginManifest = {
   // add panels to Temperature and Tools and tabs to Camera. All points are version 1; ids are unique across the plugin, so
   // they are prefixed by widget. The slider point belongs to the shared SliderField used by Tools, Outputs,
   // Limits, LEDs and the Outputs / Tuning chips.
-  // Not extensible on purpose: chips as a whole, fleet panels (they get the printer id from the host and the
-  // plugin settings are still bound to the active printer), Macros groups and per-LED controls.
+  // Not extensible on purpose: chips as a whole, fleet panels (bound to the host's card printer ID),
+  // Macros groups and per-LED controls.
   // Note for extension authors: a widget header drives the original body, so replace both (docs/surfaces.md).
   extensionPoints: [
     ...temperaturePoints, ...toolsPoints, ...cameraPoints, ...macrosPoints, ...ledsPoints,
