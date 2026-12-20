@@ -3,12 +3,14 @@
   import { useLeds } from '../../data/use-leds.svelte';
   import { LED_KINDS } from '../../lib/led-data';
   import PickerSection from '../../../../shared/PickerAccordion.svelte';
+  import { ledsControls } from '../../actions';
 
   let { params = {} }: { params?: Record<string, string> } = $props();
 
   const api = usePluginApi();
   const i18n = api.i18n;
   const leds = useLeds(api);
+  const controls = ledsControls(api);
 
   let rootEl = $state<HTMLDivElement | null>(null);
 
@@ -33,6 +35,15 @@
     })).filter((g) => g.items.length > 0);
   });
 
+  // Removed or already placed LEDs must stop being selectable without remounting the picker.
+  $effect(() => { void groups; api.actions.invalidate(); });
+
+  /** Shared picker headings still belong to this plugin's mounted view. */
+  function bindSection(node: HTMLButtonElement, toggle: () => void): () => void {
+    const binding = controls.button(node, { id: 'leds-toggle-picker-section', run: toggle });
+    return () => binding.destroy();
+  }
+
   function pick(id: string): void {
     const origin = rootEl;
     if (!origin) return;
@@ -52,9 +63,13 @@
   {:else}
     <div class="picker-accs">
       {#each groups as g (g.id)}
-        <PickerSection title={g.title} count={g.items.length}>
+        <PickerSection title={g.title} count={g.items.length} bindTrigger={bindSection}>
           {#each g.items as it (it.id)}
-            <button class="picker-item" onclick={() => pick(it.id)}>
+            <button class="picker-item" use:controls.button={{
+              id: 'leds-pick-chip', params: { ledId: it.id },
+              enabled: context => leds.items.some(entry => entry.id === context.params.ledId) && !placedIds.includes(context.params.ledId ?? ''),
+              run: context => pick(context.params.ledId ?? ''),
+            }}>
               <span class="picker-name">{it.label}</span>
               <span class="picker-kind" dir="ltr">{it.count > 1 ? `× ${it.count}` : it.kind}</span>
             </button>

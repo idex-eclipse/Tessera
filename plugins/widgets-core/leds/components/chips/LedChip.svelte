@@ -8,6 +8,7 @@
   import { colorToCss, isLit, OFF, rgbwToDisplayHex, type Rgbw } from '../../lib/led-data';
   import LedStrip from '../shared/LedStrip.svelte';
   import LedControls from '../shared/LedControls.svelte';
+  import { invokeLedsAction } from '../../actions';
 
   let { params = {} }: { params?: Record<string, string> } = $props();
 
@@ -44,6 +45,8 @@
   /** A stale LED snapshot must not make the not-ready placeholder actionable. */
   let disabled = $derived(editMode || missing || item === null || klippy.state !== 'ready');
 
+  $effect(() => { void disabled; void item; api.actions.invalidate(); });
+
   // --- поповер ---
   let chipEl = $state<HTMLButtonElement | null>(null);
   let popoverOpen = $state(false);
@@ -65,7 +68,9 @@
 
   $effect(() => {
     if (!popoverOpen) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') popoverOpen = false; };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') void invokeLedsAction(api, chipEl, 'leds-close-popover', closePopover);
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   });
@@ -80,7 +85,8 @@
     class:interactive={!disabled}
     style:--led={ledColor || undefined}
     bind:this={chipEl}
-    onclick={openPopover}
+    onclick={(event) => void invokeLedsAction(api, event.currentTarget, 'leds-open-popover', openPopover,
+      {}, () => !disabled)}
     {disabled}
     aria-expanded={popoverOpen}
   >
@@ -117,7 +123,8 @@
   </button>
 
   {#if popoverOpen && item && klippy.state === 'ready'}
-    <div class="chip-popover-backdrop" onclick={closePopover} role="presentation"></div>
+    <div class="chip-popover-backdrop" onclick={(event) => void invokeLedsAction(api, event.currentTarget,
+      'leds-close-popover', closePopover)} role="presentation"></div>
     <div class="chip-popover" style={popoverStyle}>
       <div class="pop-head">
         <span class="pop-title">{label}</span>
@@ -127,10 +134,13 @@
           {pixels}
           {selected}
           allLabel={i18n.t('widgets.leds.allPixels')}
-          onSelect={(next) => (selected = next)}
+          onSelect={(next) => void invokeLedsAction(api, chipEl, 'leds-select-pixels',
+            () => { selected = next; }, { ledId: item.id, indices: JSON.stringify(next) },
+            context => leds.items.some(entry => entry.id === context.params.ledId))}
         />
       {/if}
-      <LedControls store={leds} {item} {selected} {i18n} layer={1010} onDone={closePopover} powerPreset />
+      <LedControls store={leds} {api} {item} {selected} {i18n} layer={1010}
+        onDone={closePopover} powerPreset ready={klippy.state === 'ready'} />
     </div>
   {/if}
 </div>

@@ -4,12 +4,14 @@ import { describe, expect, it, vi } from 'vitest';
 import type { PluginApi } from '../../../../plugin-sdk/src/types';
 import type { LedItem, Rgbw } from '../lib/led-data';
 import LedsFleetPanel from '../components/fleet/LedsFleetPanel.svelte';
+import { fakeLedsActions } from './helpers/fake-actions';
 
 // Mutable fixture backing the mocked LED store; reset in every setup().
 const state = vi.hoisted(() => ({
   items: [] as LedItem[],
   colors: {} as Record<string, Rgbw[]>,
   toggle: null as null | ReturnType<typeof vi.fn>,
+  ready: true,
 }));
 
 vi.mock('../../../../plugin-sdk/src/svelte/index', async () => ({
@@ -19,6 +21,9 @@ vi.mock('../../../../plugin-sdk/src/svelte/index', async () => ({
   ExtensionPoint: (await import('./ext-point-stub.svelte')).default,
 }));
 vi.mock('../data/use-leds.svelte.ts', () => ({
+  runLedCommand: async (_api: unknown, _printerId: string, operation: string, params: Record<string, string>) => {
+    if (operation === 'toggle') state.toggle?.(params.ledId);
+  },
   useLeds: vi.fn(() => ({
     get items() { return state.items; },
     get colors() { return state.colors; },
@@ -31,7 +36,7 @@ vi.mock('../data/use-leds.svelte.ts', () => ({
   })),
 }));
 vi.mock('../../../shared/klippy-state/use-klippy-state.svelte', () => ({
-  useKlippyState: () => ({ ready: true }),
+  useKlippyState: () => ({ get ready() { return state.ready; } }),
 }));
 
 import { useLeds } from '../data/use-leds.svelte.ts';
@@ -41,19 +46,23 @@ function item(id: string, kind: LedItem['kind'], count: number, hasWhite = false
 }
 
 /** Mount a card whose active printer differs from the card's target printer. */
-function setup(items: LedItem[], colors: Record<string, Rgbw[]>) {
+function setup(items: LedItem[], colors: Record<string, Rgbw[]>, ready = true) {
   state.items = items;
   state.colors = colors;
   state.toggle = vi.fn();
+  state.ready = ready;
+  const fake = fakeLedsActions(() => 'target');
   const api = {
     printer: { id: 'active' },
     moonrakerFor: vi.fn(),
+    actions: fake.actions,
   } as unknown as PluginApi;
+  const offActions = fake.setup(api);
   const target = document.createElement('div');
   document.body.appendChild(target);
   const component = mount(LedsFleetPanel, { target, props: { mpuApi: api, mpuParams: { printerId: 'target' } } });
   flushSync();
-  return { target, stop: () => { unmount(component); target.remove(); } };
+  return { target, stop: () => { unmount(component); offActions(); target.remove(); } };
 }
 
 describe('fleet leds panel', () => {
@@ -102,6 +111,17 @@ describe('fleet leds panel', () => {
       (view.target.querySelector('.fleet-leds-button') as HTMLButtonElement).click();
       flushSync();
       expect(view.target.querySelector('.leds-popover .empty')?.textContent).toBe('fleet.leds.empty');
+    } finally { view.stop(); }
+  });
+
+  it('disables the Fleet launcher when Klipper is not ready', () => {
+    const view = setup([item('led chamber', 'led', 1)], {}, false);
+    try {
+      const launcher = view.target.querySelector('.fleet-leds-button') as HTMLButtonElement;
+      expect(launcher.disabled).toBe(true);
+      launcher.click();
+      flushSync();
+      expect(view.target.querySelector('.leds-popover')).toBeNull();
     } finally { view.stop(); }
   });
 });

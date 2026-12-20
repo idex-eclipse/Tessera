@@ -5,10 +5,15 @@
   import { isRtl } from '../../../../../shared/popover-align';
 
   import { useLeds } from '../../../data/use-leds.svelte.ts';
+  import { executeLedsAction, invokeLedsAction, ledsActionBridge, ledsControls } from '../../../actions';
 
   const api = useWidget();
   const i18n = useI18n();
   const store = useLeds(api);
+  const controls = ledsControls(api);
+  const actionBridge = ledsActionBridge(api);
+
+  $effect(() => { void store.templates; void store.hiddenTemplates; api.actions.invalidate(); });
 
   let menuOpen = $state(false);
   let btnEl = $state<HTMLButtonElement | null>(null);
@@ -26,7 +31,9 @@
 
   $effect(() => {
     if (!menuOpen) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') menuOpen = false; };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') void invokeLedsAction(api, btnEl, 'leds-close-template-menu', () => { menuOpen = false; });
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   });
@@ -42,13 +49,13 @@
           class:active={menuOpen}
           bind:this={btnEl}
           title={i18n.t('widgets.leds.hiddenTemplates')}
-          onclick={toggleMenu}
+          use:controls.button={{ id: 'leds-open-template-menu', run: toggleMenu }}
         >
           <Icon name="settings" size={15} />
         </button>
       {/if}
 
-      <HeaderHelp title={i18n.t('widgets.leds.help.title')}>
+      <HeaderHelp title={i18n.t('widgets.leds.help.title')} {actionBridge}>
         <h4>{i18n.t('widgets.leds.help.pixelsTitle')}</h4>
         <p>{i18n.t('widgets.leds.help.pixelsText')}</p>
 
@@ -61,7 +68,8 @@
 </ExtensionPoint>
 
 {#if menuOpen}
-  <div class="menu-backdrop" onclick={() => (menuOpen = false)} role="presentation"></div>
+  <div class="menu-backdrop" onclick={(event) => void invokeLedsAction(api, event.currentTarget,
+    'leds-close-template-menu', () => { menuOpen = false; })} role="presentation"></div>
   <div
     class="menu"
     style:top="{pos.top}px"
@@ -71,7 +79,11 @@
     <div class="menu-title">{i18n.t('widgets.leds.shownTemplates')}</div>
     {#each store.templates as t (t.name)}
       {@const shown = !store.hiddenTemplates.includes(t.name)}
-      <button class="menu-item" onclick={() => store.setTemplateHidden(t.name, shown)}>
+      <button class="menu-item" use:controls.button={{
+        id: 'leds-hide-template', params: { templateName: t.name, hidden: String(shown) },
+        enabled: context => store.templates.some(template => template.name === context.params.templateName),
+        run: (context, signal) => executeLedsAction(api, context, signal, 'hide-template'),
+      }}>
         <span class="check">{shown ? '✓' : ''}</span>
         <span class="name" dir="ltr">{t.name}</span>
       </button>

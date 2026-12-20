@@ -12,12 +12,18 @@
   import { useLeds } from '../../../data/use-leds.svelte.ts';
   import LedStrip from '../../shared/LedStrip.svelte';
   import LedControls from '../../shared/LedControls.svelte';
+  import { executeLedsAction, invokeLedsAction, ledsControls } from '../../../actions';
 
   const api = useWidget();
   const i18n = useI18n();
   const store = useLeds(api);
   const klippy = useKlippyState(api);
   const sections = useAccordionState(api, 'leds.sections');
+  const controls = ledsControls(api);
+  let rootEl = $state<HTMLDivElement | null>(null);
+
+  // Mounted power controls follow Klippy readiness and the current printer's LED list.
+  $effect(() => { void store.items; void klippy.ready; api.actions.invalidate(); });
 
   /** выбор пикселей per-LED; пусто = вся цепочка */
   let selection = $state<Record<string, number[]>>({});
@@ -46,7 +52,7 @@
     {:else if store.items.length === 0}
       <p class="empty">{i18n.t('widgets.leds.empty')}</p>
     {:else}
-      <div class="leds-box" use:observeWidgetBox={(b) => (box = b)}>
+      <div class="leds-box" bind:this={rootEl} use:observeWidgetBox={(b) => (box = b)}>
         <div class="leds">
           {#each store.items as it, n (it.id)}
             {@const pixels = pixelsOf(it.id, it.count)}
@@ -55,7 +61,8 @@
               title={it.label}
               {accordion}
               open={sections.isOpen(it.id, box.narrow, n === 0)}
-              onToggle={() => sections.toggle(it.id, box.narrow, n === 0)}
+              onToggle={() => void invokeLedsAction(api, rootEl, 'leds-toggle-section',
+                () => sections.toggle(it.id, box.narrow, n === 0))}
               bind:contentHeight={heights[it.id]}
             >
               <div class="led">
@@ -70,7 +77,11 @@
                     class="power"
                     class:on={lit}
                     title={lit ? i18n.t('widgets.leds.turnOff') : i18n.t('widgets.leds.turnOn')}
-                    onclick={() => store.toggle(it.id)}
+                    use:controls.button={{
+                      id: 'leds-toggle-power', params: { ledId: it.id },
+                      enabled: context => klippy.ready && store.items.some(entry => entry.id === context.params.ledId),
+                      run: (context, signal) => executeLedsAction(api, context, signal, 'toggle'),
+                    }}
                   >
                     <Icon name="kind-power" size={16} />
                   </button>
@@ -80,7 +91,9 @@
                   {pixels}
                   selected={selection[it.id] ?? []}
                   allLabel={i18n.t('widgets.leds.allPixels')}
-                  onSelect={(next) => (selection[it.id] = next)}
+                  onSelect={(next) => void invokeLedsAction(api, rootEl, 'leds-select-pixels',
+                    () => { selection[it.id] = next; }, { ledId: it.id, indices: JSON.stringify(next) },
+                    context => store.items.some(entry => entry.id === context.params.ledId))}
                 />
                 {#if (selection[it.id] ?? []).length > 0}
                   <span class="sel-note">
@@ -88,7 +101,7 @@
                   </span>
                 {/if}
 
-                <LedControls {store} item={it} selected={selection[it.id] ?? []} {i18n} />
+                <LedControls {store} {api} item={it} selected={selection[it.id] ?? []} {i18n} ready={klippy.ready} />
               </div>
             </SectionAccordion>
           {/each}

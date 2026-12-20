@@ -21,6 +21,9 @@ import {
 
 const HIDDEN_KEY = 'leds.hiddenTemplates';
 
+/** Printer operations accepted by the LED Action adapter. */
+export type LedPrinterOperation = 'toggle' | 'toggle-selection' | 'set-color' | 'set-template' | 'hide-template';
+
 // ------------------------------------------------------------------
 // Module-level кэш метаданных (items + templates) per-printer.
 // Инвалидация по notify_klippy_ready / notify_config_changed.
@@ -59,10 +62,11 @@ function createLedsCore(api: PluginApi, printerId: string) {
     }
   }
 
-  function script(cmd: string): void {
-    safeHandle()
-      ?.request('printer.gcode.script', { script: cmd })
-      .catch((e) => console.error('[leds] gcode failed:', cmd, e));
+  /** Return the guarded request so the Action host can report and reserve failures. */
+  async function script(cmd: string, signal?: AbortSignal): Promise<boolean> {
+    if (signal?.aborted) return false;
+    await api.moonrakerFor(printerId).request('printer.gcode.script', { script: cmd });
+    return !signal?.aborted;
   }
 
   function applyDelta(d: any): void {
@@ -129,7 +133,7 @@ function createLedsCore(api: PluginApi, printerId: string) {
     if (gen === generation && seeded?.status) applyDelta(seeded.status);
   }
 
-  // --- скрытые шаблоны (настройка принтера) ---
+  // Hidden templates are a per-printer setting, even when the owner syncs settings globally.
   function safeSettings(): PluginSettingsApi | null {
     try {
       return api.settingsFor(printerId);
@@ -145,8 +149,10 @@ function createLedsCore(api: PluginApi, printerId: string) {
 
   function setTemplateHidden(name: string, hide: boolean): void {
     const next = hide ? [...new Set([...hidden, name])] : hidden.filter((n) => n !== name);
+    const settings = safeSettings();
+    if (!settings) throw new Error('LED settings are unavailable for this printer');
+    settings.set(HIDDEN_KEY, next);
     hidden = next;
-    safeSettings()?.set(HIDDEN_KEY, next);
   }
 
   // --- память назначенных шаблонов ---
@@ -169,10 +175,11 @@ function createLedsCore(api: PluginApi, printerId: string) {
     return [...new Set(indices)].filter((i) => Number.isInteger(i) && i >= 0 && i < it.count).sort((a, b) => a - b);
   }
 
-  /** Ручной цвет: шаблон снимаем, иначе Klipper перезапишет цвет на следующем рендере. */
-  function setColor(id: string, color: Rgbw, indices?: readonly number[] | null): void {
+  /** Clear the active template before manual color so Klipper does not overwrite the next frame. */
+  async function setColor(id: string, color: Rgbw, indices?: readonly number[] | null, signal?: AbortSignal): Promise<void> {
     const it = find(id);
     if (!it) return;
+    if (!await script(`${buildSetTemplate(it, null, {}, indices)}\n${buildSetLed(it, color, indices)}`, signal)) return;
     if (isLit(color)) {
       lastOn.set(id, color);
       const remembered = [...(lastOnPixels.get(id) ?? Array<Rgbw | null>(it.count).fill(null))];
@@ -180,33 +187,33 @@ function createLedsCore(api: PluginApi, printerId: string) {
       lastOnPixels.set(id, remembered);
     }
     remember(it, null, indices);
-    script(`${buildSetTemplate(it, null, {}, indices)}\n${buildSetLed(it, color, indices)}`);
   }
 
-  function setOff(id: string, indices?: readonly number[] | null): void {
-    setColor(id, OFF, indices);
+  async function setOff(id: string, indices?: readonly number[] | null, signal?: AbortSignal): Promise<void> {
+    await setColor(id, OFF, indices, signal);
   }
 
-  function toggle(id: string): void {
+  async function toggle(id: string, signal?: AbortSignal): Promise<void> {
     const lit = (colors[id] ?? []).some(isLit);
-    if (lit) setOff(id);
-    else setColor(id, lastOn.get(id) ?? [1, 1, 1, 0]);
+    if (lit) await setOff(id, undefined, signal);
+    else await setColor(id, lastOn.get(id) ?? [1, 1, 1, 0], undefined, signal);
   }
 
   /**
    * Toggle the chip selection and restore each pixel's own last lit color.
    * @param id Klipper LED object ID.
    * @param indices Zero-based selected pixels; an empty selection targets all pixels.
-   * @returns Nothing; the resulting G-code is sent through Moonraker.
+   * @param signal Action cancellation signal.
+   * @returns When Moonraker acknowledges the selected-pixel command.
    */
-  function toggleSelection(id: string, indices?: readonly number[] | null): void {
+  async function toggleSelection(id: string, indices?: readonly number[] | null, signal?: AbortSignal): Promise<void> {
     const it = find(id);
     if (!it) return;
     const selected = selectedIndices(it, indices);
     if (selected.length === 0) return;
     const current = colors[id] ?? [];
     if (selected.some((index) => isLit(current[index] ?? OFF))) {
-      setOff(id, selected);
+      await setOff(id, selected, signal);
       return;
     }
 
@@ -214,20 +221,21 @@ function createLedsCore(api: PluginApi, printerId: string) {
     const fallback: Rgbw = it.hasWhite ? [0, 0, 0, 1] : [1, 1, 1, 0];
     const restore = selected.map((index) => ({ index, color: remembered[index] ?? fallback }));
     // Clear templates for the same pixels before applying their remembered colors.
+    if (!await script(`${buildSetTemplate(it, null, {}, selected)}\n${buildSetLedPixels(it, restore)}`, signal)) return;
     remember(it, null, selected);
-    script(`${buildSetTemplate(it, null, {}, selected)}\n${buildSetLedPixels(it, restore)}`);
   }
 
-  function setTemplate(
+  async function setTemplate(
     id: string,
     name: string | null,
     params: Record<string, string>,
     indices?: readonly number[] | null,
-  ): void {
+    signal?: AbortSignal,
+  ): Promise<void> {
     const it = find(id);
     if (!it) return;
+    if (!await script(buildSetTemplate(it, name, params, indices), signal)) return;
     remember(it, name, indices);
-    script(buildSetTemplate(it, name, params, indices));
   }
 
   /** Шаблон, назначенный из UI на пиксель (или общий, если он одинаковый у всех выбранных). */
@@ -319,6 +327,80 @@ const keeper = createCoreKeeper<LedsStore>({
   create: (pid, api) => createLedsCore(api, pid),
   cap: 4,
 });
+
+/** Parse a selected pixel list without turning an invalid selection into "all". */
+function parseIndices(raw: string | undefined, count: number): number[] | null {
+  if (raw === undefined) return [];
+  try {
+    const value: unknown = JSON.parse(raw);
+    if (!Array.isArray(value) || !value.every(index => Number.isInteger(index) && index >= 0 && index < count)) return null;
+    return value as number[];
+  } catch { return null; }
+}
+
+/** Decode a committed RGBW color before it reaches Klipper. */
+function parseColor(raw: string | undefined): Rgbw | null {
+  try {
+    const value: unknown = JSON.parse(raw ?? 'null');
+    if (!Array.isArray(value) || value.length !== 4 ||
+        !value.every(channel => typeof channel === 'number' && Number.isFinite(channel) && channel >= 0 && channel <= 1)) return null;
+    return value as Rgbw;
+  } catch { return null; }
+}
+
+/** Decode template parameters only from a string-to-string map. */
+function parseTemplateParams(raw: string | undefined): Record<string, string> | null {
+  try {
+    const value: unknown = JSON.parse(raw ?? '{}');
+    if (!value || typeof value !== 'object' || Array.isArray(value) ||
+        !Object.values(value).every(part => typeof part === 'string')) return null;
+    return value as Record<string, string>;
+  } catch { return null; }
+}
+
+/** Run one LED operation on the Action's printer and retain that core until completion.
+ * @param api The owning Core Widgets API.
+ * @param printerId Printer captured by the host Action.
+ * @param operation The existing LED operation.
+ * @param params Captured string selection and value.
+ * @param signal Action cancellation signal.
+ * @returns When the guarded request or setting write completes.
+ */
+export async function runLedCommand(
+  api: PluginApi, printerId: string, operation: LedPrinterOperation,
+  params: Readonly<Record<string, string>>, signal: AbortSignal,
+): Promise<void> {
+  if (!printerId || signal.aborted) return;
+  const core = keeper.acquire(printerId, api);
+  try {
+    if (operation === 'hide-template') {
+      const name = params.templateName;
+      if (name && core.templates.some(template => template.name === name) &&
+          (params.hidden === 'true' || params.hidden === 'false')) {
+        core.setTemplateHidden(name, params.hidden === 'true');
+      }
+      return;
+    }
+    const item = core.items.find(entry => entry.id === params.ledId);
+    if (!item) return;
+    const indices = parseIndices(params.indices, item.count);
+    if (indices === null) return;
+    if (operation === 'toggle') await core.toggle(item.id, signal);
+    else if (operation === 'toggle-selection') await core.toggleSelection(item.id, indices, signal);
+    else if (operation === 'set-color') {
+      const color = parseColor(params.color);
+      if (color) await core.setColor(item.id, color, indices, signal);
+    } else if (operation === 'set-template') {
+      const name = params.templateName || null;
+      const templateParams = parseTemplateParams(params.templateParams);
+      if (templateParams && (!name || core.templates.some(template => template.name === name))) {
+        await core.setTemplate(item.id, name, templateParams, indices, signal);
+      }
+    }
+  } finally {
+    keeper.release(printerId);
+  }
+}
 
 /**
  * Хук LED (led / neopixel / dotstar / pca9533 / pca9632) и display_template.

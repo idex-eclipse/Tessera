@@ -1,22 +1,34 @@
 import { flushSync, mount, unmount } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
 
+import type { PluginApi } from '../../../../plugin-sdk/src/types';
 import type { LedItem, Rgbw } from '../lib/led-data';
 import LedChip from '../components/chips/LedChip.svelte';
+import { fakeLedsActions } from './helpers/fake-actions';
+
+let api: PluginApi;
 
 // The mutable fixture lets each mount model a different printer LED state.
 const state = vi.hoisted(() => ({
   items: [] as LedItem[],
   colors: {} as Record<string, Rgbw[]>,
   toggleSelection: vi.fn(),
+  ready: true,
 }));
 
 vi.mock('../../../../plugin-sdk/src/svelte/index', async () => ({
-  usePluginApi: () => ({ i18n: { t: (key: string) => key } }),
+  usePluginApi: () => api,
+  useI18n: () => ({ t: (key: string) => key }),
   // Sliders render an extension point, which needs a host context outside this test.
   ExtensionPoint: (await import('./ext-point-stub.svelte')).default,
 }));
 vi.mock('../data/use-leds.svelte.ts', () => ({
+  runLedCommand: async (_api: unknown, _printerId: string, operation: string, params: Record<string, string>) => {
+    if (operation === 'toggle-selection') {
+      const indices: number[] = JSON.parse(params.indices ?? '[]');
+      state.toggleSelection(params.ledId, indices.length > 0 ? indices : null);
+    }
+  },
   useLeds: () => ({
     get items() { return state.items; },
     get colors() { return state.colors; },
@@ -29,23 +41,27 @@ vi.mock('../data/use-leds.svelte.ts', () => ({
   }),
 }));
 vi.mock('../../../shared/klippy-state/use-klippy-state.svelte', () => ({
-  useKlippyState: () => ({ state: 'ready', ready: true }),
+  useKlippyState: () => ({ get state() { return state.ready ? 'ready' : 'error'; }, get ready() { return state.ready; } }),
 }));
 
 /** Mount one LED chip with a stable status snapshot. */
-function setup(item: LedItem, pixels: Rgbw[]) {
+function setup(item: LedItem, pixels: Rgbw[], options: { ready?: boolean; edit?: boolean } = {}) {
   state.items = [item];
   state.colors = { [item.id]: pixels };
   state.toggleSelection.mockClear();
+  state.ready = options.ready ?? true;
+  const fake = fakeLedsActions(() => 'active');
+  api = { i18n: { t: (key: string) => key }, printer: { id: 'active' }, actions: fake.actions } as unknown as PluginApi;
+  const offActions = fake.setup(api);
   const target = document.createElement('div');
   document.body.appendChild(target);
-  const component = mount(LedChip, { target, props: { params: { chipId: item.id } } });
+  const component = mount(LedChip, { target, props: { params: { chipId: item.id, edit: options.edit ? '1' : '0' } } });
   flushSync();
-  return { target, stop: () => { unmount(component); target.remove(); } };
+  return { target, stop: () => { unmount(component); offActions(); target.remove(); } };
 }
 
 describe('LED chip', () => {
-  it('keeps All selection and toggles the selected pixels from the first preset', () => {
+  it('keeps All selection and toggles the selected pixels from the first preset', async () => {
     const item: LedItem = { id: 'neopixel case', kind: 'neopixel', name: 'case', label: 'Case', count: 3, hasWhite: false };
     const view = setup(item, [[1, 0, 0, 0], [0, 0, 0, 0], [0, 0, 1, 0]]);
     try {
@@ -67,6 +83,8 @@ describe('LED chip', () => {
       power.click();
       expect(state.toggleSelection).toHaveBeenCalledWith(item.id, [1]);
       expect(view.target.querySelector('.chip-popover')).not.toBeNull();
+
+      await vi.waitFor(() => expect(power.disabled).toBe(false));
 
       (view.target.querySelector('.strip .all') as HTMLButtonElement).click();
       flushSync();
@@ -98,5 +116,32 @@ describe('LED chip', () => {
       expect((dimmed.target.querySelector('.swatch-btn .swatch') as HTMLElement).style.backgroundColor)
         .toBe('rgb(128, 128, 128)');
     } finally { dimmed.stop(); }
+  });
+
+  it('does not open controls while Klipper is unavailable or the chip is being edited', () => {
+    const item: LedItem = { id: 'led chamber', kind: 'led', name: 'chamber', label: 'Chamber', count: 1, hasWhite: false };
+    for (const options of [{ ready: false }, { edit: true }]) {
+      const view = setup(item, [[1, 0, 0, 0]], options);
+      try {
+        const chip = view.target.querySelector('.chip') as HTMLButtonElement;
+        expect(chip.disabled).toBe(true);
+        chip.click();
+        flushSync();
+        expect(view.target.querySelector('.chip-popover')).toBeNull();
+      } finally { view.stop(); }
+    }
+  });
+
+  it('routes local Escape through the close action', () => {
+    const item: LedItem = { id: 'led chamber', kind: 'led', name: 'chamber', label: 'Chamber', count: 1, hasWhite: false };
+    const view = setup(item, [[1, 0, 0, 0]]);
+    try {
+      (view.target.querySelector('.chip') as HTMLButtonElement).click();
+      flushSync();
+      expect(view.target.querySelector('.chip-popover')).toBeTruthy();
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      flushSync();
+      expect(view.target.querySelector('.chip-popover')).toBeNull();
+    } finally { view.stop(); }
   });
 });

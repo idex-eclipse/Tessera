@@ -10,6 +10,7 @@
   import { isLit, OFF, type Rgbw } from '../../lib/led-data';
   import LedStrip from '../shared/LedStrip.svelte';
   import LedControls from '../shared/LedControls.svelte';
+  import { executeLedsAction, invokeLedsAction, ledsControls } from '../../actions';
 
   let {
     mpuApi,
@@ -34,6 +35,9 @@
 
   const leds = useLeds(api, printerId);
   const klippy = useKlippyState(api, printerId);
+  const controls = ledsControls(api);
+
+  $effect(() => { void leds.items; void klippy.ready; api.actions.invalidate(); });
 
   /** Pixel colors of one LED; unknown state reads as fully off. */
   function pixelsOf(id: string, count: number): Rgbw[] {
@@ -61,10 +65,12 @@
     popoverOpen = false;
   }
 
+  $effect(() => { if (!klippy.ready) popoverOpen = false; });
+
   $effect(() => {
     if (!popoverOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') popoverOpen = false;
+      if (e.key === 'Escape') void invokeLedsAction(api, buttonEl, 'leds-close-popover', closePopover);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -79,7 +85,8 @@
   {disabled}
   title={i18n.t('fleet.leds.title')}
   aria-expanded={popoverOpen}
-  onclick={openPopover}
+  onclick={(event) => void invokeLedsAction(api, event.currentTarget, 'leds-open-popover', openPopover,
+    {}, () => !disabled)}
   onmousedown={(e) => {
     // The fleet card body is scrollable: focusing the button on mousedown would make the
     // browser scroll it fully into view and the card content would jerk. Keyboard focus
@@ -94,7 +101,8 @@
 </button>
 
 {#if popoverOpen}
-  <div class="leds-popover-backdrop" onclick={closePopover} role="presentation"></div>
+  <div class="leds-popover-backdrop" onclick={(event) => void invokeLedsAction(api, event.currentTarget,
+    'leds-close-popover', closePopover)} role="presentation"></div>
   <div class="leds-popover" style={popoverStyle}>
     {#if leds.items.length === 0}
       <p class="empty">{i18n.t('fleet.leds.empty')}</p>
@@ -112,7 +120,11 @@
               class="power"
               class:on={lit}
               title={lit ? i18n.t('widgets.leds.turnOff') : i18n.t('widgets.leds.turnOn')}
-              onclick={() => leds.toggle(it.id)}
+              use:controls.button={{
+                id: 'leds-toggle-power', params: { ledId: it.id },
+                enabled: context => klippy.ready && leds.items.some(entry => entry.id === context.params.ledId),
+                run: (context, signal) => executeLedsAction(api, context, signal, 'toggle'),
+              }}
             >
               <Icon name="kind-power" size={14} />
             </button>
@@ -122,11 +134,14 @@
               {pixels}
               selected={selection[it.id] ?? []}
               allLabel={i18n.t('widgets.leds.allPixels')}
-              onSelect={(next) => (selection[it.id] = next)}
+              onSelect={(next) => void invokeLedsAction(api, buttonEl, 'leds-select-pixels',
+                () => { selection[it.id] = next; }, { ledId: it.id, indices: JSON.stringify(next) },
+                context => leds.items.some(entry => entry.id === context.params.ledId))}
             />
           {/if}
           <!-- onDone is omitted on purpose: the popover stays open so several LEDs can be tuned in a row -->
-          <LedControls store={leds} item={it} selected={selection[it.id] ?? []} {i18n} layer={1010} />
+          <LedControls store={leds} {api} {printerId} item={it} selected={selection[it.id] ?? []}
+            {i18n} layer={1010} ready={klippy.ready} />
         </div>
       {/each}
     {/if}
