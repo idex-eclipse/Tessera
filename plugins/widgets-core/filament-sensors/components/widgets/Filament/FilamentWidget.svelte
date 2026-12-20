@@ -6,11 +6,16 @@
   import { useKlippyState } from '../../../../../shared/klippy-state/use-klippy-state.svelte.ts';
 
   import { useFilament, type FilamentSensor } from '../../../data/use-filament.svelte.ts';
+  import { filamentControls, resetFilamentWidth, setFilamentEnabled, setFilamentFlowCompensation } from '../../../actions';
 
   const api = useWidget();
   const i18n = useI18n();
   const store = useFilament(api);
   const klippy = useKlippyState(api);
+  const controls = filamentControls(api);
+
+  // Command availability follows Klippy and the current sensor list for this view.
+  $effect(() => { void klippy.ready; void store.sensors; void store.states; api.actions.invalidate(); });
 
   function kindLabel(s: FilamentSensor): string {
     if (s.kind === 'switch') return i18n.t('widgets.filament.kindSwitch');
@@ -58,7 +63,11 @@
               <input
                 type="checkbox"
                 checked={st?.enabled ?? false}
-                onchange={(e) => store.setEnabled(s, e.currentTarget.checked)}
+                use:controls.change={{
+                  id: 'filament-toggle-enabled', params: { sensorId: s.id },
+                  enabled: context => klippy.ready && store.sensors.some(item => item.id === context.params.sensorId),
+                  run: (context, signal) => setFilamentEnabled(api, context, signal, store.sensors),
+                }}
               />
             </label>
           </div>
@@ -69,7 +78,11 @@
                 <input
                   type="checkbox"
                   checked={st?.flowComp ?? false}
-                  onchange={(e) => store.setFlowComp(e.currentTarget.checked)}
+                  use:controls.change={{
+                    id: 'filament-set-flow-compensation', params: { sensorId: s.id },
+                    enabled: context => klippy.ready && store.sensors.some(item => item.id === context.params.sensorId && item.kind === 'hall'),
+                    run: (context, signal) => setFilamentFlowCompensation(api, context, signal),
+                  }}
                 />
                 {i18n.t('widgets.filament.flowComp')}
               </label>
@@ -77,7 +90,11 @@
               <button
                 class="fil-reset"
                 title={i18n.t('widgets.filament.reset')}
-                onclick={() => store.resetWidth()}
+                use:controls.button={{
+                  id: 'filament-reset-width', params: { sensorId: s.id },
+                  enabled: context => klippy.ready && store.sensors.some(item => item.id === context.params.sensorId && item.kind === 'hall'),
+                  run: (context, signal) => resetFilamentWidth(api, context, signal),
+                }}
               >
                 <Icon name="rollback" size={13} />
               </button>

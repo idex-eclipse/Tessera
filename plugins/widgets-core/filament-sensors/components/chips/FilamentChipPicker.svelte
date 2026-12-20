@@ -2,12 +2,14 @@
   import { usePluginApi } from '../../../../../plugin-sdk/src/svelte/index';
   import { useFilament } from '../../data/use-filament.svelte';
   import PickerSection from '../../../../shared/PickerAccordion.svelte';
+  import { filamentControls } from '../../actions';
 
   let { params = {} }: { params?: Record<string, string> } = $props();
 
   const api = usePluginApi();
   const i18n = api.i18n;
   const filament = useFilament(api);
+  const controls = filamentControls(api);
 
   let rootEl = $state<HTMLDivElement | null>(null);
 
@@ -32,6 +34,15 @@
     ].filter((g) => g.items.length > 0);
   });
 
+  // A removed or already placed sensor must stop being a selectable Action target.
+  $effect(() => { void groups; api.actions.invalidate(); });
+
+  /** Shared picker headings use the owning plugin's view action. */
+  function bindSection(node: HTMLButtonElement, toggle: () => void): () => void {
+    const binding = controls.button(node, { id: 'filament-toggle-picker-section', run: toggle });
+    return () => binding.destroy();
+  }
+
   function pick(id: string): void {
     if (!rootEl) return;
     rootEl.dispatchEvent(
@@ -50,9 +61,13 @@
   {:else}
     <div class="picker-accs">
       {#each groups as g (g.id)}
-        <PickerSection title={g.title} count={g.items.length}>
+        <PickerSection title={g.title} count={g.items.length} bindTrigger={bindSection}>
           {#each g.items as s (s.id)}
-            <button class="picker-item" onclick={() => pick(s.id)}>
+            <button class="picker-item" use:controls.button={{
+              id: 'filament-pick-chip', params: { sensorId: s.id },
+              enabled: context => filament.sensors.some(item => item.id === context.params.sensorId) && !placedIds.includes(context.params.sensorId ?? ''),
+              run: context => pick(context.params.sensorId ?? ''),
+            }}>
               <bdi class="picker-name">{s.name}</bdi>
             </button>
           {/each}

@@ -5,6 +5,7 @@
   import KlippyNotReadyChip from '../../../../shared/klippy-state/KlippyNotReady.svelte';
   import Icon from '../../../../shared/icons/Icon.svelte';
   import { placeChipPopover } from '../../../../shared/popover-align';
+  import { filamentControls, invokeFilamentAction, resetFilamentWidth, setFilamentEnabled } from '../../actions';
 
   let { params = {} }: { params?: Record<string, string> } = $props();
 
@@ -12,6 +13,7 @@
   const i18n = api.i18n;
   const filament = useFilament(api);
   const klippy = useKlippyState(api);
+  const controls = filamentControls(api);
 
   let sensorId = $derived(params.chipId ?? '');
   let editMode = $derived(params.edit === '1');
@@ -59,6 +61,9 @@
   let popoverOpen = $state(false);
   let popoverStyle = $state('');
 
+  // The menu and printer commands become unavailable when their sensor or Klippy disappears.
+  $effect(() => { void disabled; void sensor; void sensorState; void hasResetCommand; void popoverOpen; api.actions.invalidate(); });
+
   function openPopover(): void {
     if (disabled) return;
     const rect = chipEl?.getBoundingClientRect();
@@ -69,6 +74,18 @@
   }
   function closePopover(): void { popoverOpen = false; }
 
+  /** Route pointer and local Enter/Space activation through the chip's own view. */
+  function activateChip(): void {
+    void invokeFilamentAction(api, chipEl, 'filament-open-chip', openPopover, {}, () => !disabled);
+  }
+
+  function onChipKey(e: KeyboardEvent): void {
+    if ((e.key === 'Enter' || e.key === ' ') && !disabled) {
+      e.preventDefault();
+      activateChip();
+    }
+  }
+
   $effect(() => {
     // An open sensor menu must disappear with the ready state.
     if (klippy.state !== 'ready') popoverOpen = false;
@@ -76,19 +93,15 @@
 
   $effect(() => {
     if (!popoverOpen) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') popoverOpen = false; };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      e.preventDefault();
+      void invokeFilamentAction(api, chipEl, 'filament-close-chip', closePopover);
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   });
 
-  function toggleEnabled(): void {
-    if (!sensor || !sensorState) return;
-    filament.setEnabled(sensor, !sensorState.enabled);
-  }
-
-  function resetWidth(): void {
-    filament.resetWidth();
-  }
 </script>
 
 <div class="chip-root">
@@ -98,11 +111,11 @@
     class:disabled
     class:interactive={!disabled}
     bind:this={chipEl}
-    onclick={openPopover}
+    onclick={activateChip}
     role="button"
     aria-disabled={disabled}
     tabindex={disabled ? -1 : 0}
-    onkeydown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && !disabled) { e.preventDefault(); openPopover(); } }}
+    onkeydown={onChipKey}
   >
     {#if klippy.state !== 'ready'}
       <KlippyNotReadyChip />
@@ -126,11 +139,15 @@
   </div>
 
   {#if popoverOpen && sensor && sensorState && klippy.state === 'ready'}
-    <div class="chip-popover-backdrop" onclick={closePopover} role="presentation"></div>
+    <div class="chip-popover-backdrop" onclick={(event) => void invokeFilamentAction(api, event.currentTarget, 'filament-close-chip', closePopover)} role="presentation"></div>
     <div class="chip-popover" style={popoverStyle}>
       <div class="pop-title">{label}</div>
 
-      <button class="pop-btn" onclick={toggleEnabled}>
+      <button class="pop-btn" use:controls.button={{
+        id: 'filament-toggle-enabled', params: { sensorId, value: String(!sensorState.enabled) },
+        enabled: context => !disabled && Boolean(sensor && sensorState && context.params.sensorId === sensor.id),
+        run: (context, signal) => setFilamentEnabled(api, context, signal, filament.sensors),
+      }}>
         {sensorState.enabled ? i18n.t('widgets.filament.off') : i18n.t('widgets.filament.enable')}
       </button>
 
@@ -142,7 +159,11 @@
       {/if}
 
       {#if sensor.kind === 'hall' && hasResetCommand}
-        <button class="pop-btn" onclick={resetWidth}>
+        <button class="pop-btn" use:controls.button={{
+          id: 'filament-reset-width', params: { sensorId },
+          enabled: context => !disabled && hasResetCommand && Boolean(sensor?.kind === 'hall' && context.params.sensorId === sensor.id),
+          run: (context, signal) => resetFilamentWidth(api, context, signal),
+        }}>
           {i18n.t('widgets.filament.reset')}
         </button>
       {/if}

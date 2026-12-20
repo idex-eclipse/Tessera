@@ -53,12 +53,6 @@ function createFilamentCore(api: PluginApi, printerId: string) {
     }
   }
 
-  function script(cmd: string): void {
-    safeHandle()
-      ?.request('printer.gcode.script', { script: cmd })
-      .catch((e) => console.error('[filament] gcode failed:', cmd, e));
-  }
-
   function applyDelta(d: any): void {
     if (!d) return;
     let changed = false;
@@ -143,24 +137,6 @@ function createFilamentCore(api: PluginApi, printerId: string) {
     if (gen === generation && seeded?.status) applyDelta(seeded.status);
   }
 
-  // Actions
-
-  function setEnabled(s: FilamentSensor, v: boolean): void {
-    if (s.kind === 'hall') {
-      script(v ? 'ENABLE_FILAMENT_WIDTH_SENSOR' : 'DISABLE_FILAMENT_WIDTH_SENSOR');
-    } else {
-      script(`SET_FILAMENT_SENSOR SENSOR=${s.name} ENABLE=${v ? 1 : 0}`);
-    }
-  }
-
-  function setFlowComp(v: boolean): void {
-    script(`ENABLE_FILAMENT_WIDTH_SENSOR FLOW_COMPENSATION=${v ? 1 : 0}`);
-  }
-
-  function resetWidth(): void {
-    script('RESET_FILAMENT_WIDTH_SENSOR');
-  }
-
   // Lifecycle
 
   function teardown(): void {
@@ -202,9 +178,6 @@ function createFilamentCore(api: PluginApi, printerId: string) {
     get states() {
       return states;
     },
-    setEnabled,
-    setFlowComp,
-    resetWidth,
     destroy,
   };
 }
