@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
 import { startMockDev } from './dev.js';
 
@@ -115,6 +117,53 @@ async function checkConsoleActions(page: Page): Promise<void> {
   await page.evaluate(() => { location.hash = '#/p/mock-ready/console'; });
 }
 
+/** Exercise System shortcuts and the hidden file input through their mounted owner actions. */
+async function checkSystemActions(page: Page, app: Awaited<ReturnType<typeof startMockDev>>): Promise<void> {
+  await open(page, app.url, '#/p/mock-ready/machine', 'Machine');
+  const machine = page.locator('mpu-system-page');
+  const tab = (id: string) => machine.locator(`[data-tab="${id}"]`);
+  await tab('overview').focus();
+  await page.keyboard.press('Alt+2');
+  await tab('monitoring').waitFor({ state: 'visible' });
+  assert.equal(await tab('monitoring').getAttribute('aria-selected'), 'true');
+  await tab('maintenance').click();
+  assert.equal(await tab('maintenance').getAttribute('aria-selected'), 'true');
+  await page.locator('html').evaluate((element) => element.setAttribute('dir', 'rtl'));
+  await page.keyboard.press('Alt+ArrowRight');
+  assert.equal(await tab('monitoring').getAttribute('aria-selected'), 'true');
+  await page.locator('html').evaluate((element) => element.setAttribute('dir', 'ltr'));
+
+  const printAfter = page.locator('mpu-system-right-panel .check input[type="checkbox"]');
+  await printAfter.waitFor();
+  assert.equal(await printAfter.isChecked(), true);
+  await page.keyboard.press('p');
+  assert.equal(await printAfter.isChecked(), false);
+  const fileInput = page.locator('mpu-system-right-panel input[type="file"]');
+  await fileInput.evaluate(element => {
+    // A real key event must reach input.click even when headless Chromium suppresses the native picker.
+    element.addEventListener('click', () => { element.setAttribute('data-action-clicks', '1'); }, { once: true });
+  });
+  await page.keyboard.press('u');
+  assert.equal(await fileInput.getAttribute('data-action-clicks'), '1');
+  await fileInput.setInputFiles({ name: 'system-action-upload.gcode', mimeType: 'text/plain', buffer: Buffer.from('G28\n') });
+  await eventually(() => app.session.ready.files.has('gcodes/system-action-upload.gcode'), 'System action file upload');
+  assert.notEqual(app.session.ready.objects.print_stats?.state, 'printing');
+
+  await page.goto(`${app.url}/#/p/mock-ready/console`);
+  await page.keyboard.press('m');
+  await page.waitForURL(/#\/p\/mock-ready\/machine/);
+  await page.screenshot({ path: join(tmpdir(), 'tessera-system-1440-ltr.png') });
+  await page.setViewportSize({ width: 768, height: 900 });
+  await page.locator('html').evaluate((element) => element.setAttribute('dir', 'rtl'));
+  await assertNoPageOverflow(page, 'System actions RTL at 768px');
+  await page.screenshot({ path: join(tmpdir(), 'tessera-system-768-rtl.png') });
+  await page.locator('html').evaluate((element) => element.setAttribute('dir', 'ltr'));
+  await page.setViewportSize({ width: 390, height: 840 });
+  await assertNoPageOverflow(page, 'System actions at 390px');
+  await page.screenshot({ path: join(tmpdir(), 'tessera-system-390-ltr.png') });
+  await page.setViewportSize({ width: 1440, height: 900 });
+}
+
 /** Exercises preview buttons and page shortcuts against one mounted viewer. */
 async function checkPreviewActions(page: Page): Promise<void> {
   const root = page.locator('mpu-gcode-preview-page');
@@ -155,6 +204,11 @@ async function assertChipReadiness(page: Page, app: Awaited<ReturnType<typeof st
     await section.locator('.pacc-head').first().click();
     await section.locator('.picker-item').first().click();
   }
+  // The newly placed Filament chip must not open its menu while dashboard editing is active.
+  const editingFilament = page.locator('mpu-core-widgets-chip-filament .chip').first();
+  await editingFilament.waitFor();
+  await editingFilament.dispatchEvent('click');
+  assert.equal(await page.locator('mpu-core-widgets-chip-filament .chip-popover').count(), 0);
   await dialog.locator('.dialog-footer .btn').click();
   await page.locator('.edit-toolbar .btn-primary').click();
   await page.locator('.edit-toolbar').waitFor({ state: 'detached' });
@@ -175,6 +229,19 @@ async function assertChipReadiness(page: Page, app: Awaited<ReturnType<typeof st
     await chip.dispatchEvent('click');
     assert.equal(await page.locator(`${tag} .chip-popover`).count(), 1, `${tag} opens its controls`);
   }
+
+  // The Filament chip uses the same printer command as its dashboard widget.
+  const filamentChip = page.locator('mpu-core-widgets-chip-filament .chip').first();
+  const filamentMenu = page.locator('mpu-core-widgets-chip-filament .chip-popover');
+  await filamentMenu.locator('.pop-btn').first().click();
+  await eventually(() => app.session.ready.objects['filament_switch_sensor runout']?.enabled === false, 'sensor disabled from chip');
+  await filamentMenu.locator('.pop-btn').first().click();
+  await eventually(() => app.session.ready.objects['filament_switch_sensor runout']?.enabled === true, 'sensor enabled from chip');
+  await filamentChip.focus();
+  await page.keyboard.press('Escape');
+  await filamentMenu.waitFor({ state: 'detached' });
+  await page.keyboard.press('Enter');
+  await filamentMenu.waitFor();
 
   app.session.ready.setKlippyState('error');
   for (const tag of tags) {
@@ -224,6 +291,21 @@ async function main(): Promise<void> {
     await page.locator('.dlg').getByLabel('Name').fill('Nozzle camera');
     await page.locator('.dlg').getByRole('button', { name: 'Add camera' }).click();
     await eventually(() => app.session.ready.webcams.length === 2, 'camera added from UI');
+
+    // The viewer's local keyboard controls must dispatch through Camera actions.
+    await page.locator('mpu-widgets-camera .pic').first().click();
+    await page.locator('.vw').waitFor();
+    await page.keyboard.press('ArrowDown');
+    await page.locator('.vw-item.active').getByText('Nozzle camera').waitFor();
+    await page.keyboard.press('Escape');
+    await page.locator('.vw').waitFor({ state: 'detached' });
+    await page.setViewportSize({ width: 768, height: 900 });
+    await page.locator('html').evaluate((element) => element.setAttribute('dir', 'rtl'));
+    await assertNoPageOverflow(page, 'Camera widget at 768px RTL');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.locator('html').evaluate((element) => element.setAttribute('dir', 'ltr'));
+
+    await checkSystemActions(page, app);
 
     await open(page, app.url, '#/p/mock-ready/console', 'Console');
     await consoleCommand(page, 'M104 S210');
