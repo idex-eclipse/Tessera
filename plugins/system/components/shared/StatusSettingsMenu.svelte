@@ -1,6 +1,8 @@
 <script lang="ts">
   import type { PluginApi } from '../../../../plugin-sdk/src/types.ts';
   import Icon from '../../../shared/icons/Icon.svelte';
+  import { runUiAction } from '../../../shared/action-controls';
+  import { systemActionBridge } from '../../actions';
 
   import {
     FIELD_GROUPS,
@@ -14,6 +16,12 @@
     $props();
 
   const i18n = api.i18n;
+  const actionBridge = systemActionBridge(api);
+
+  /** Shared status menus keep their local open state behind owner actions. */
+  function act(element: Element | null, id: string, run: () => void, target: 'printer' | 'view' = 'view'): void {
+    runUiAction(actionBridge, element, id, run, {}, target);
+  }
 
   let open = $state(false);
   let fieldsOpen = $state(false);
@@ -30,8 +38,8 @@
 
   function onKey(e: KeyboardEvent): void {
     if (e.key === 'Escape') {
-      if (fieldsOpen) fieldsOpen = false;
-      else open = false;
+      if (fieldsOpen) act(menuEl ?? btnEl, 'close-status-fields', () => { fieldsOpen = false; });
+      else act(menuEl ?? btnEl, 'close-status-settings', () => { open = false; });
     }
   }
 
@@ -128,13 +136,13 @@
   class:active={open}
   bind:this={btnEl}
   title={i18n.t('system.status.settings')}
-  onclick={toggleOpen}
+  onclick={(event) => act(event.currentTarget, 'toggle-status-settings', toggleOpen)}
 >
   <Icon name="settings" size={15} />
 </button>
 
 {#if open}
-  <div class="menu-backdrop" onclick={() => (open = false)} role="presentation"></div>
+  <div class="menu-backdrop" onclick={() => act(menuEl ?? btnEl, 'close-status-settings', () => { open = false; })} role="presentation"></div>
 
   <div
     class="menu"
@@ -146,7 +154,7 @@
     <div class="menu-title">{i18n.t('system.status.progressMode')}</div>
 
     {#each MODES as m (m.id)}
-      <button class="menu-item" class:checked={mode === m.id} onclick={() => setMode(m.id)}>
+      <button class="menu-item" class:checked={mode === m.id} onclick={(event) => act(event.currentTarget, 'set-progress-mode', () => setMode(m.id), 'printer')}>
         <span class="check">{mode === m.id ? '✓' : ''}</span>
         {i18n.t(m.key)}
       </button>
@@ -158,7 +166,7 @@
     <button
       class="menu-item"
       aria-expanded={fieldsOpen}
-      onclick={() => (fieldsOpen = !fieldsOpen)}
+      onclick={(event) => act(event.currentTarget, 'toggle-status-fields', () => { fieldsOpen = !fieldsOpen; })}
     >
       <span class="check"></span>
       <span class="item-label">{i18n.t('system.status.fieldsItem')}</span>
@@ -171,13 +179,13 @@
       {#each FIELD_GROUPS as g (g.id)}
         <div class="menu-title sub">{i18n.t(g.titleKey)}</div>
         {#each g.fields as f (f)}
-          <button class="menu-item indent" onclick={() => toggleField(f)}>
+          <button class="menu-item indent" onclick={(event) => act(event.currentTarget, 'toggle-status-field', () => toggleField(f), 'printer')}>
             <span class="check">{fields.includes(f) ? '✓' : ''}</span>
             {i18n.t(FIELD_KEY[f])}
           </button>
         {/each}
       {/each}
-      <button class="menu-item indent" onclick={resetFields}>
+      <button class="menu-item indent" onclick={(event) => act(event.currentTarget, 'reset-status-fields', resetFields, 'printer')}>
         <span class="check"><Icon name="refresh" size={12} /></span>
         {i18n.t('system.status.fieldsReset')}
       </button>
@@ -185,7 +193,7 @@
 
     {#if showBannerToggle}
       <div class="menu-sep"></div>
-      <button class="menu-item" class:checked={banner} onclick={toggleBanner}>
+      <button class="menu-item" class:checked={banner} onclick={(event) => act(event.currentTarget, 'toggle-status-banner', toggleBanner, 'printer')}>
         <span class="check">{banner ? '✓' : ''}</span>
         {i18n.t('system.status.bannerItem')}
       </button>

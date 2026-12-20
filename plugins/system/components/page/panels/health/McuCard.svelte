@@ -2,6 +2,7 @@
   import { usePluginApi } from '../../../../../../plugin-sdk/src/svelte/index';
 
   import Icon from '../../../../../shared/icons/Icon.svelte';
+  import { runUiAction, type UiActionBridge } from '../../../../../shared/action-controls';
   import { busStateSeverity } from '../../../../lib/health-utils';
   import type { McuHealth, McuPoint } from '../../../../data/use-health.svelte.ts';
   import ChartGrid from '../ChartGrid.svelte';
@@ -12,9 +13,11 @@
   let {
     mcu,
     onDetails,
+    actionBridge,
   }: {
     mcu: McuHealth;
     onDetails: (mcu: McuHealth) => void;
+    actionBridge?: UiActionBridge;
   } = $props();
 
   const i18n = usePluginApi().i18n;
@@ -95,7 +98,7 @@
       class="icon-btn"
       title={i18n.t('system.mcu.details')}
       aria-label={i18n.t('system.mcu.details')}
-      onclick={() => onDetails(mcu)}
+      onclick={(event) => runUiAction(actionBridge, event.currentTarget, 'open-mcu-details', () => onDetails(mcu), { mcu: mcu.name })}
     >
       <Icon name="columns" size={14} />
     </button>

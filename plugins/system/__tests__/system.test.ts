@@ -9,14 +9,13 @@ import { configManifest } from '../../config/manifest';
 import { historyManifest } from '../../history/manifest';
 import { jobsManifest } from '../../jobs/manifest';
 import { endangersPrint, guardSystemPrintSafety, isFaultRecoveryRestart } from '../guards';
-import * as hotkeys from '../hotkeys';
+import * as actions from '../actions';
 import { en } from '../i18n/locales/en';
 import { ru } from '../i18n/locales/ru';
 import { systemManifest } from '../manifest';
 import { ensurePrintTracker, stopPrintTracker } from '../data/print-tracker';
 import { durationUnits, fmtClock, fmtDuration } from '../data/use-print-status.svelte';
 import { updateRequestFor } from '../data/use-system.svelte';
-import { systemUiState } from '../state/system-ui-state.svelte';
 import * as klippyState from '../../shared/klippy-state/use-klippy-state.svelte.ts';
 
 // ------------------------------------------------------------------
@@ -75,7 +74,6 @@ function fakeApi(printerIds: string[], queryState?: string) {
 
 afterEach(() => {
   stopPrintTracker();
-  systemUiState.refreshSeq = 0;
   vi.unstubAllGlobals();
 });
 
@@ -213,30 +211,28 @@ describe('updateRequestFor', () => {
 });
 
 describe('hotkeys', () => {
-  it('M opens the Machine page of the active printer (id is URL-encoded)', () => {
+  it('M opens the Machine page for its captured printer (id is URL-encoded)', () => {
     const location = { hash: '' };
     vi.stubGlobal('location', location);
-    hotkeys.hotkeyOpenMachine({ printer: { id: 'p 1' } } as unknown as PluginApi);
+    actions.openMachine({ printer: { id: 'other' } } as unknown as PluginApi,
+      { printerId: 'p 1', pageId: null, viewId: null, params: {} });
     expect(location.hash).toBe('#/p/p%201/machine');
 
     location.hash = '';
-    hotkeys.hotkeyOpenMachine({ printer: { id: '' } } as unknown as PluginApi);
+    actions.openMachine({ printer: { id: 'other' } } as unknown as PluginApi,
+      { printerId: null, pageId: null, viewId: null, params: {} });
     expect(location.hash).toBe('');
   });
 
-  it('the Machine page id used by Alt+M exists in the manifest', () => {
-    expect(systemManifest.pages?.some((p) => p.id === hotkeys.MACHINE_PAGE_ID)).toBe(true);
+  it('the Machine page reached by M exists in the manifest', () => {
+    expect(systemManifest.pages?.some((p) => p.id === 'machine')).toBe(true);
   });
 
-  it('Alt+R bumps the refresh request', () => {
-    hotkeys.hotkeyRefreshMachine();
-    expect(systemUiState.refreshSeq).toBe(1);
-  });
-
-  it('every guard and hotkey handler is exported', () => {
-    const exported = { ...hotkeys, guardSystemPrintSafety } as Record<string, unknown>;
+  it('every guard and manifest action handler is exported', () => {
+    const exported = { ...actions, guardSystemPrintSafety } as Record<string, unknown>;
     for (const g of systemManifest.guards ?? []) expect(typeof exported[g.handler]).toBe('function');
-    for (const h of systemManifest.hotkeys ?? []) expect(typeof exported[h.handler]).toBe('function');
+    for (const a of systemManifest.actions ?? []) expect(typeof exported[a.handler]).toBe('function');
+    for (const h of systemManifest.hotkeys ?? []) expect('handler' in h).toBe(false);
   });
 
   it('there is no emergency-stop hotkey', () => {

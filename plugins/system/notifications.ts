@@ -44,6 +44,7 @@ function monitoringAction(printerId: string): NotificationActionInput {
       pageId: 'machine',
       section: 'monitoring',
       labelKey: 'system.notifications.openMonitoring',
+      actionId: 'open-monitoring',
     },
   };
 }

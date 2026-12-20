@@ -1,8 +1,11 @@
 <script lang="ts">
   import { usePluginApi } from '../../../../../plugin-sdk/src/svelte/index';
+  import { runUiAction } from '../../../../shared/action-controls';
+  import { systemActionBridge } from '../../../actions';
 
   const api = usePluginApi();
   const i18n = api.i18n;
+  const actionBridge = systemActionBridge(api);
 
   const ROOTS = ['config', 'logs', 'gcodes', 'config_examples', 'docs'];
 
@@ -59,7 +62,7 @@
         class:active={root === r}
         role="tab"
         aria-selected={root === r}
-        onclick={() => (root = r)}
+        onclick={(event) => runUiAction(actionBridge, event.currentTarget, 'select-storage-root', () => { root = r; }, { root: r })}
       >
         {r}
       </button>

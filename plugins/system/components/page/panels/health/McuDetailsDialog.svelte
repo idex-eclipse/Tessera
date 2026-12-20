@@ -2,12 +2,14 @@
   import { usePluginApi } from '../../../../../../plugin-sdk/src/svelte/index';
 
   import Icon from '../../../../../shared/icons/Icon.svelte';
+  import { runUiAction, type UiActionBridge } from '../../../../../shared/action-controls';
   import type { McuHealth } from '../../../../data/use-health.svelte.ts';
   import KvTable from '../KvTable.svelte';
 
-  let { mcu, onClose }: { mcu: McuHealth; onClose: () => void } = $props();
+  let { mcu, onClose, actionBridge }: { mcu: McuHealth; onClose: () => void; actionBridge?: UiActionBridge } = $props();
 
   const i18n = usePluginApi().i18n;
+  let dialogEl = $state<HTMLDivElement | null>(null);
 
   const fmtVal = (v: unknown): string => {
     if (v == null) return '—';
@@ -24,18 +26,18 @@
   function onKeydown(e: KeyboardEvent): void {
     if (e.key !== 'Escape' || e.defaultPrevented) return;
     e.preventDefault();
-    onClose();
+    runUiAction(actionBridge, dialogEl, 'close-mcu-details', onClose);
   }
 </script>
 
 <svelte:window onkeydown={onKeydown} />
 
-<div class="dlg-backdrop" onclick={onClose} role="presentation"></div>
+<div class="dlg-backdrop" onclick={(event) => runUiAction(actionBridge, event.currentTarget, 'close-mcu-details', onClose)} role="presentation"></div>
 
-<div class="dlg" role="dialog" aria-modal="true" aria-label={mcu.name}>
+<div class="dlg" role="dialog" aria-modal="true" aria-label={mcu.name} bind:this={dialogEl}>
   <header class="dlg-header">
     <bdi class="dlg-title">{mcu.name}</bdi>
-    <button type="button" class="icon-btn" aria-label={i18n.t('system.health.close')} onclick={onClose}>
+    <button type="button" class="icon-btn" aria-label={i18n.t('system.health.close')} onclick={(event) => runUiAction(actionBridge, event.currentTarget, 'close-mcu-details', onClose)}>
       <Icon name="x" size={14} />
     </button>
   </header>

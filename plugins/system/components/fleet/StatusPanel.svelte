@@ -17,6 +17,8 @@
   import { buildFleetIndex } from '../../fleet-index.ts';
   import { reportSystemActionError } from '../../notifications.ts';
   import ConfirmDialog from '../../../shared/confirm-dialog.svelte';
+  import { runUiAction } from '../../../shared/action-controls';
+  import { systemActionBridge } from '../../actions';
 
   let {
     mpuApi,
@@ -31,6 +33,12 @@
   const ctxApi = useWidget();
   const api = mpuApi ?? ctxApi;
   const i18n = useI18n();
+  const actionBridge = systemActionBridge(api);
+
+  /** Fleet controls pass their card printer through the owner action. */
+  function act(element: Element, id: string, run: (pid: string | null, signal: AbortSignal | null) => void | Promise<unknown>, target: 'printer' | 'view' = 'printer'): void {
+    runUiAction(actionBridge, element, id, (ctx, signal) => run(ctx?.printerId ?? null, signal), {}, target);
+  }
 
   const injected = mpuParams ?? params;
   const printerId = injected?.printerId ?? api.printer.id;
@@ -86,15 +94,15 @@
   }
 
   /** Route print actions to this card and let the host report guard rejections. */
-  async function act(method: 'printer.print.pause' | 'printer.print.resume' | 'printer.print.cancel'): Promise<void> {
-    if (!canControl || busy) return;
+  async function runPrint(pid: string | null, method: 'printer.print.pause' | 'printer.print.resume' | 'printer.print.cancel', signal?: AbortSignal | null): Promise<void> {
+    if (!canControl || busy || !pid || pid !== printerId || signal?.aborted) return;
     busy = true;
     try {
-      await api.moonrakerFor(printerId).request(method);
+      await api.moonrakerFor(pid).request(method);
     } catch (error) {
       const actionKey = method === 'printer.print.pause' ? 'system.status.pause'
         : method === 'printer.print.resume' ? 'system.status.resume' : 'system.status.cancel';
-      reportSystemActionError(api, printerId, i18n.t(actionKey), error);
+      reportSystemActionError(api, pid, i18n.t(actionKey), error);
     } finally {
       busy = false;
     }
@@ -136,15 +144,15 @@
             </div>
             <div class="fs-actions">
                 {#if m.state === 'printing'}
-                    <button type="button" class="fs-action" disabled={busy || !canControl} onclick={() => void act('printer.print.pause')}>
+                    <button type="button" class="fs-action" disabled={busy || !canControl} onclick={(event) => act(event.currentTarget, 'pause-print', (pid, signal) => runPrint(pid, 'printer.print.pause', signal))}>
                         {i18n.t('system.status.pause')}
                     </button>
                 {:else}
-                    <button type="button" class="fs-action" disabled={busy || !canControl} onclick={() => void act('printer.print.resume')}>
+                    <button type="button" class="fs-action" disabled={busy || !canControl} onclick={(event) => act(event.currentTarget, 'resume-print', (pid, signal) => runPrint(pid, 'printer.print.resume', signal))}>
                         {i18n.t('system.status.resume')}
                     </button>
                 {/if}
-                <button type="button" class="fs-action danger" disabled={busy || !canControl} onclick={askCancel}>
+                <button type="button" class="fs-action danger" disabled={busy || !canControl} onclick={(event) => act(event.currentTarget, 'request-cancel-print', askCancel, 'view')}>
                     {i18n.t('system.status.cancel')}
                 </button>
             </div>
@@ -183,7 +191,8 @@
   confirmLabel={i18n.t('system.status.cancel')}
   cancelLabel={i18n.t('fleet.status.keepPrinting')}
   danger={true}
-  onConfirm={() => { if (canControl) void act('printer.print.cancel'); }}
+  {actionBridge}
+  onConfirm={(context, signal) => runPrint(context?.printerId ?? null, 'printer.print.cancel', signal)}
   onClose={() => (confirmCancel = false)}
 />
 

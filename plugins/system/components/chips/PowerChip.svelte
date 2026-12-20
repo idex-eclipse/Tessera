@@ -2,11 +2,15 @@
   import { usePluginApi } from '../../../../plugin-sdk/src/svelte/index';
   import { useSystem } from '../../data/use-system.svelte';
   import Icon from '../../../shared/icons/Icon.svelte';
+  import { runUiAction } from '../../../shared/action-controls';
+  import { systemActionBridge } from '../../actions';
+  import { runSystemForPrinter } from '../../data/use-system.svelte';
 
   let { params = {} }: { params?: Record<string, string> } = $props();
 
   const api = usePluginApi();
   const i18n = api.i18n;
+  const actionBridge = systemActionBridge(api);
   const system = useSystem(api);
 
   let deviceId = $derived(params.chipId ?? '');
@@ -22,22 +26,26 @@
   let online = $derived(api.moonrakerFor(api.printer.id).readyState === 'open');
   let disabled = $derived(editMode || missing || !online);
 
-  function toggle(): void {
+  /** A native button shares click and keyboard activation through one printer action. */
+  function act(element: Element): void {
     if (disabled || !device) return;
-    system.powerSet(device.device, 'toggle');
+    const selected = device.device;
+    runUiAction(actionBridge, element, 'toggle-power-chip', (ctx, signal) =>
+      ctx?.printerId && !signal?.aborted
+        ? runSystemForPrinter(api, ctx.printerId, core => core.powerSet(selected, 'toggle'))
+        : undefined, { device: selected }, 'printer');
   }
 </script>
 
 <div class="chip-root">
-  <div
+  <button
+    type="button"
     class="chip"
     class:on={isOn}
     class:missing
     class:interactive={!disabled}
-    onclick={toggle}
-    role="button"
-    tabindex={disabled ? -1 : 0}
-    onkeydown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && !disabled) { e.preventDefault(); toggle(); } }}
+    disabled={disabled}
+    onclick={(event) => act(event.currentTarget)}
     title={missing ? i18n.t('system.power.unavailableHint') : isOn ? i18n.t('system.power.on') : i18n.t('system.power.off')}
   >
     <span class="stripe"></span>
@@ -53,7 +61,7 @@
         </span>
       </span>
     </span>
-  </div>
+  </button>
 </div>
 
 <style>
@@ -70,9 +78,15 @@
     border: 1px solid var(--border-color);
     border-radius: var(--radius-md);
     background: var(--bg-surface);
+    color: var(--text-primary);
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
     overflow: hidden;
     transition: background var(--transition-fast), border-color var(--transition-fast), box-shadow var(--transition-fast);
   }
+
+  .chip:disabled { cursor: default; }
 
   .stripe {
     position: absolute;

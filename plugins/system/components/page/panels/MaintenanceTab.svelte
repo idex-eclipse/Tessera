@@ -2,22 +2,25 @@
   import { ExtensionPoint, usePluginApi } from '../../../../../plugin-sdk/src/svelte/index';
 
   import Icon from '../../../../shared/icons/Icon.svelte';
+  import { runUiAction } from '../../../../shared/action-controls';
+  import { systemActionBridge } from '../../../actions';
   import Panel from './Panel.svelte';
   import StoragePanel from './StoragePanel.svelte';
   import UpdatesPanel from './UpdatesPanel.svelte';
 
   const api = usePluginApi();
   const i18n = api.i18n;
+  const actionBridge = systemActionBridge(api);
 
   let dbBusy = $state('');
   let dbNotice = $state<{ kind: 'ok' | 'fail'; text: string } | null>(null);
 
-  async function dbAction(action: 'compact' | 'backup'): Promise<void> {
-    if (dbBusy) return;
+  async function dbAction(printerId: string | null, action: 'compact' | 'backup', signal?: AbortSignal | null): Promise<void> {
+    if (dbBusy || !printerId || signal?.aborted) return;
     dbBusy = action;
     dbNotice = null;
     try {
-      await api.moonrakerFor(api.printer.id).request(`server.database.${action}`);
+      await api.moonrakerFor(printerId).request(`server.database.${action}`);
       dbNotice = { kind: 'ok', text: i18n.t('system.database.ok') };
     } catch (e) {
       console.error('[system] database action failed:', action, e);
@@ -41,11 +44,11 @@
     <ExtensionPoint point="panel-database">
       {#snippet original()}
         <Panel title={i18n.t('system.database.title')} row>
-          <button class="btn" disabled={dbBusy !== ''} onclick={() => dbAction('compact')}>
+          <button class="btn" disabled={dbBusy !== ''} onclick={(event) => runUiAction(actionBridge, event.currentTarget, 'compact-database', (ctx, signal) => dbAction(ctx?.printerId ?? null, 'compact', signal), {}, 'printer')}>
             <Icon name="refresh" size={14} />
             {i18n.t('system.database.compact')}
           </button>
-          <button class="btn" disabled={dbBusy !== ''} onclick={() => dbAction('backup')}>
+          <button class="btn" disabled={dbBusy !== ''} onclick={(event) => runUiAction(actionBridge, event.currentTarget, 'backup-database', (ctx, signal) => dbAction(ctx?.printerId ?? null, 'backup', signal), {}, 'printer')}>
             <Icon name="download" size={14} />
             {i18n.t('system.database.backup')}
           </button>

@@ -1,10 +1,11 @@
 <script lang="ts">
   import { usePluginApi } from '../../../../../../plugin-sdk/src/svelte/index';
+  import { runUiAction, type UiActionBridge } from '../../../../../shared/action-controls';
 
   import type { HealthSummary, Severity } from '../../../../lib/health-utils';
   import StatusChip from './StatusChip.svelte';
 
-  let { summary, onOpen }: { summary: HealthSummary; onOpen: () => void } = $props();
+  let { summary, onOpen, actionBridge }: { summary: HealthSummary; onOpen: () => void; actionBridge?: UiActionBridge } = $props();
 
   const i18n = usePluginApi().i18n;
 
@@ -34,7 +35,7 @@
 
 <div class="strip" role="group" aria-label={i18n.t('system.health.title')}>
   {#each items as it (it.id)}
-    <button type="button" class="item" onclick={onOpen} title={i18n.t('system.health.open')}>
+    <button type="button" class="item" onclick={(event) => runUiAction(actionBridge, event.currentTarget, 'open-monitoring-tab', onOpen)} title={i18n.t('system.health.open')}>
       <span class="name">{it.name}</span>
       <StatusChip severity={it.severity} label={it.label} />
     </button>

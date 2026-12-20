@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { PluginApi } from '../../../plugin-sdk/src/types';
 import StatusPanel from '../components/fleet/StatusPanel.svelte';
+import { attachSystemTestActions } from './helpers/fake-actions';
 
 const state = vi.hoisted(() => ({ print: 'printing', klippy: 'ready' }));
 
@@ -41,6 +42,7 @@ function setup(request: (method: string) => Promise<unknown>, hasTarget = true) 
     notifications: { push },
     i18n: { t: (key: string) => key },
   } as unknown as PluginApi;
+  const disposeActions = attachSystemTestActions(api, 'target');
   const target = document.createElement('div');
   document.body.appendChild(target);
   const component = mount(StatusPanel, {
@@ -50,7 +52,7 @@ function setup(request: (method: string) => Promise<unknown>, hasTarget = true) 
   flushSync();
   return {
     target, activeRequest, targetRequest, push,
-    stop: () => { unmount(component); target.remove(); },
+    stop: () => { unmount(component); disposeActions(); target.remove(); },
   };
 }
 

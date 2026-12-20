@@ -3,7 +3,13 @@ import { definePlugin } from '../../plugin-sdk/src/define-plugin';
 export const systemManifest = definePlugin({
   id: '@core/system',
   name: 'System',
-  version: '5.3.0',
+  version: '6.0.0',
+  pluginApi: '1.3',
+  setupActions: 'setupSystemActions',
+  actions: [
+    { id: 'open-machine', titleKey: 'system.hotkeys.openMachine', target: 'printer', handler: 'openMachine' },
+    { id: 'open-monitoring', titleKey: 'system.notifications.openMonitoring', target: 'printer', handler: 'openSystemMonitoring' },
+  ],
   entry: '/plugins/system/index.js',
 
   pages: [
@@ -95,56 +101,56 @@ export const systemManifest = definePlugin({
   ],
 
   hotkeys: [
-    // M: страница «Система» откуда угодно; Alt+R — обновить её данные
+    // Keep shortcut IDs and defaults so existing user overrides survive the migration.
     {
       id: 'open-machine',
       scope: 'global',
       keys: 'M',
-      handler: 'hotkeyOpenMachine',
+      action: 'open-machine',
       titleKey: 'system.hotkeys.openMachine',
     },
-    // U: выбрать файл для загрузки; P: флажок «Начать печать после загрузки»
+    // U and P operate the mounted right panel without requiring the Machine page.
     {
       id: 'upload-file',
       scope: 'global',
       keys: 'U',
-      handler: 'hotkeyUploadFile',
+      action: 'upload-file',
       titleKey: 'system.hotkeys.uploadFile',
     },
     {
       id: 'toggle-print-after',
       scope: 'global',
       keys: 'P',
-      handler: 'hotkeyTogglePrintAfter',
+      action: 'toggle-print-after',
       titleKey: 'system.hotkeys.togglePrintAfter',
     },
     {
       id: 'refresh-machine',
       scope: 'plugin',
       keys: 'Alt+R',
-      handler: 'hotkeyRefreshMachine',
+      action: 'refresh-machine',
       titleKey: 'system.hotkeys.refresh',
     },
-    // Alt+1/2/3: вкладки страницы (как в Calibrations)
+    // The page bindings remain active for built-in and contributed tabs.
     {
       id: 'tab-overview',
       scope: 'plugin',
       keys: 'Alt+1',
-      handler: 'hotkeyTabOverview',
+      action: 'tab-overview',
       titleKey: 'system.hotkeys.tabOverview',
     },
     {
       id: 'tab-monitoring',
       scope: 'plugin',
       keys: 'Alt+2',
-      handler: 'hotkeyTabMonitoring',
+      action: 'tab-monitoring',
       titleKey: 'system.hotkeys.tabMonitoring',
     },
     {
       id: 'tab-maintenance',
       scope: 'plugin',
       keys: 'Alt+3',
-      handler: 'hotkeyTabMaintenance',
+      action: 'tab-maintenance',
       titleKey: 'system.hotkeys.tabMaintenance',
     },
     // Arrow shortcuts follow the complete visual row and reverse their logical step in RTL.
@@ -152,14 +158,14 @@ export const systemManifest = definePlugin({
       id: 'tab-left',
       scope: 'plugin',
       keys: 'Alt+ArrowLeft',
-      handler: 'hotkeyTabLeft',
+      action: 'tab-left',
       titleKey: 'system.hotkeys.tabLeft',
     },
     {
       id: 'tab-right',
       scope: 'plugin',
       keys: 'Alt+ArrowRight',
-      handler: 'hotkeyTabRight',
+      action: 'tab-right',
       titleKey: 'system.hotkeys.tabRight',
     },
   ],

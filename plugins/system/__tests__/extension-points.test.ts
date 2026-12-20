@@ -33,7 +33,7 @@ function usedPointIds(): Set<string> {
 
 describe('system / extension points', () => {
   it('versions the Fleet Health contract with its owner plugin', () => {
-    expect(systemManifest.version).toBe('5.3.0');
+    expect(systemManifest.version).toBe('6.0.0');
     expect(points).toContainEqual(expect.objectContaining({
       id: 'fleet-health-sections', kind: 'element', mode: 'append', version: 1,
     }));

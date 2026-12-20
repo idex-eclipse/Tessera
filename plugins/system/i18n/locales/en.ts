@@ -173,6 +173,7 @@ export const en = {
       uploading: 'Uploading {name}…',
       uploaded: 'Uploaded, starting print…',
       uploadFailed: 'Upload failed',
+      printFailed: 'File uploaded, but the print could not be started.',
       printSkipped: 'Print skipped — Klipper is not ready',
       parseFailed: 'Failed to parse 3MF file.',
       printingBusy: 'Printer is busy.',

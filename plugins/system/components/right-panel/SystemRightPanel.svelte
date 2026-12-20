@@ -1,6 +1,5 @@
 <script lang="ts">
   import Loader from '../../../shared/loader/Loader.svelte';
-  import { untrack } from 'svelte';
 
   import { ExtensionPoint, usePluginApi } from '../../../../plugin-sdk/src/svelte/index';
 
@@ -11,12 +10,16 @@
   import ConfirmDialog from '../../../shared/confirm-dialog.svelte';
   import ThreeMFInspector from '../../../shared/3mf-parser/3Mf-Inspector.svelte';
   import { openThreeMF } from '../../../shared/3mf-parser/parser.ts';
+  import { uploadThreeMFPlate } from '../../../shared/3mf-parser/three-mf-upload.ts';
   import type { ThreeMFHandle } from '../../../shared/3mf-parser/types.ts';
+  import { createFileOps } from '../../../shared/file-table/file-ops.ts';
+  import { runUiAction } from '../../../shared/action-controls';
 
   import { useSetting } from '../../../shared/settings/create-setting.svelte';
   import { asBoolean } from '../../../shared/settings/parsers';
-  import { useSystem } from '../../data/use-system.svelte.ts';
-  import { systemUiState } from '../../state/system-ui-state.svelte.ts';
+  import { useSystem, runSystemForPrinter, type SystemStore } from '../../data/use-system.svelte.ts';
+  import { bindSystemPanel, systemActionBridge } from '../../actions';
+  import { uploadSystemGcode } from '../../lib/upload-gcode';
 
   let { params = {} }: { params?: Record<string, string> } = $props();
 
@@ -24,6 +27,28 @@
   const i18n = api.i18n;
   const store = useSystem(api);
   const klippy = useKlippyState(api);
+  const actionBridge = systemActionBridge(api);
+
+  /** Route one right-panel gesture through the mounted System surface. */
+  function act(
+    element: Element | null, id: string,
+    run: (printerId: string | null, signal: AbortSignal | null) => void | Promise<unknown>,
+    target: 'printer' | 'view' = 'view', params: Record<string, string> = {},
+  ): void {
+    // The visible picker and checkbox share their registered operations with U and P.
+    if (element && (id === 'upload-file' || id === 'toggle-print-after')) {
+      void (id === 'upload-file'
+        ? api.actions.view(element).invoke('upload-file')
+        : api.actions.view(element).invoke('toggle-print-after'));
+      return;
+    }
+    runUiAction(actionBridge, element, id, (ctx, signal) => run(ctx?.printerId ?? null, signal), params, target);
+  }
+
+  /** The store is pinned for the whole command, including after a printer tab switch. */
+  function command(printerId: string | null, run: (core: SystemStore) => void | Promise<unknown>): Promise<unknown> | undefined {
+    return printerId ? runSystemForPrinter(api, printerId, run) : undefined;
+  }
 
   // ------------------------------------------------------------------
   // collapsed: params хоста + data-collapsed (паттерн баннеров)
@@ -111,9 +136,10 @@
     }
   }
 
-  function doLogout(): void {
+  function doLogout(printerId: string | null): void {
+    if (!printerId) return;
     window.dispatchEvent(
-      new CustomEvent('mpu:auth-logout', { detail: { printerId: api.printer.id } }),
+      new CustomEvent('mpu:auth-logout', { detail: { printerId } }),
     );
   }
 
@@ -125,13 +151,17 @@
     title: string;
     message: string;
     label: string;
-    action: () => void;
+    printerId: string;
+    action: (core: SystemStore) => void | Promise<unknown>;
   }
 
   let confirm = $state<ConfirmState | null>(null);
 
-  function ask(title: string, message: string, label: string, action: () => void): void {
-    confirm = { title, message, label, action };
+  $effect(() => api.onPrinterChange(() => { confirm = null; }));
+
+  function ask(title: string, message: string, label: string, action: (core: SystemStore) => void | Promise<unknown>): void {
+    // The target is captured when the prompt opens, not when its confirm button is pressed.
+    confirm = { title, message, label, printerId: api.printer.id, action };
   }
 
   // ------------------------------------------------------------------
@@ -141,10 +171,6 @@
   let printAfter = $state(true);
 
   let printAfterShown = $derived(printAfter && klippy.ready);
-
-  function onPrintAfterChange(e: Event): void {
-    printAfter = (e.currentTarget as HTMLInputElement).checked;
-  }
 
   let uploadProgress = $state<number | null>(null);
   let uploadError = $state('');
@@ -163,27 +189,18 @@
 
   let fileInputEl = $state<HTMLInputElement | null>(null);
 
-  // Hotkeys U / P (см. hotkeys.ts) просят панель открыть выбор файла и переключить флажок.
-  // Флажок не читаем напрямую в эффекте (untrack): иначе эффект зависел бы от собственной записи.
-  let lastPickSeq = systemUiState.uploadPickSeq;
+  // The keyboard action calls input.click synchronously while browser user activation is live.
   $effect(() => {
-    const seq = systemUiState.uploadPickSeq;
-    if (seq === lastPickSeq) return;
-    lastPickSeq = seq;
-    fileInputEl?.click();
-  });
-
-  let lastPrintToggleSeq = systemUiState.printAfterToggleSeq;
-  $effect(() => {
-    const seq = systemUiState.printAfterToggleSeq;
-    if (seq === lastPrintToggleSeq) return;
-    lastPrintToggleSeq = seq;
-    // без готового Klipper флажок заблокирован (как и чекбокс)
-    if (!klippy.ready) return;
-    untrack(() => {
-      printAfter = !printAfter;
+    if (!rootEl) return;
+    return bindSystemPanel(api, {
+      element: rootEl,
+      pick: () => fileInputEl?.click(),
+      togglePrintAfter: () => { if (klippy.ready) printAfter = !printAfter; },
+      canPick: () => fileInputEl !== null && uploadProgress === null,
+      canTogglePrintAfter: () => klippy.ready,
     });
   });
+  $effect(() => { void fileInputEl; void uploadProgress; void klippy.ready; api.actions.invalidate(); });
 
   // ------------------------------------------------------------------
   // 3MF Inspector
@@ -192,150 +209,79 @@
   let inspectorHandle = $state<ThreeMFHandle | null>(null);
   let inspectorOpen = $state(false);
   let inspectorBusy = $state(false);
+  let inspectorPrinterId = $state('');
 
-  async function handleThreeMF(file: File): Promise<void> {
-    if (uploadProgress !== null) return;
-    
+  /** Parsing may outlive the selected printer tab, so retain its original target. */
+  async function handleThreeMF(file: File, printerId: string, signal?: AbortSignal | null): Promise<void> {
+    if (uploadProgress !== null || signal?.aborted) return;
     uploadError = '';
     try {
       const handle = await openThreeMF(file);
+      if (signal?.aborted) return;
       inspectorHandle = handle;
+      inspectorPrinterId = printerId;
       inspectorOpen = true;
-    } catch (err) {
-      uploadError = i18n.t('system.uploadPrint.parseFailed');
+    } catch {
+      if (!signal?.aborted) uploadError = i18n.t('system.uploadPrint.parseFailed');
     }
   }
 
-  async function handleUpload(plateId: number): Promise<void> {
-    if (!inspectorHandle || inspectorBusy) return;
-    
-    const plate = inspectorHandle.inspection.plates.find((p) => p.id === plateId);
+  /** Shared 3MF extraction uploads first and uses the guarded print request afterward. */
+  async function uploadPlate(plateId: number, print: boolean, signal?: AbortSignal | null): Promise<void> {
+    const handle = inspectorHandle;
+    const printerId = inspectorPrinterId;
+    if (!handle || !printerId || inspectorBusy || signal?.aborted || (print && !canPrint)) return;
+    const plate = handle.inspection.plates.find(candidate => candidate.id === plateId);
     if (!plate?.gcodePath) return;
-
     inspectorBusy = true;
+    uploadError = '';
+    const ops = createFileOps(api, printerId);
+    let startingPrint = false;
     try {
-      const blob = await inspectorHandle.plateGcode(plateId);
-      const filename = `${inspectorHandle.inspection.vendor}_plate${plateId}.gcode`;
-      
-      const fd = new FormData();
-      fd.append('root', 'gcodes');
-      fd.append('print', 'false');
-      fd.append('file', blob, filename);
-
-      const h = api.moonrakerFor(api.printer.id);
-      const xhr = new XMLHttpRequest();
-      xhr.open('POST', `${h.httpBaseUrl}/server/files/upload`);
-      const tok = (h as { authToken?: string }).authToken;
-      if (tok) xhr.setRequestHeader('Authorization', `Bearer ${tok}`);
-
-      await new Promise<void>((resolve, reject) => {
-        xhr.onload = () => {
-          if (xhr.status >= 200 && xhr.status < 300) resolve();
-          else reject(new Error('upload_failed'));
-        };
-        xhr.onerror = () => reject(new Error('upload_error'));
-        xhr.send(fd);
-      });
-
+      const completed = await uploadThreeMFPlate(handle, plateId, print, ops, signal, () => { startingPrint = true; });
+      if (!completed) return;
       inspectorOpen = false;
       inspectorHandle = null;
+      inspectorPrinterId = '';
     } catch {
-      uploadError = i18n.t('system.uploadPrint.uploadFailed');
+      if (!signal?.aborted) uploadError = i18n.t(startingPrint ? 'system.uploadPrint.printFailed' : 'system.uploadPrint.uploadFailed');
     } finally {
       inspectorBusy = false;
     }
   }
 
-  async function handleUploadAndPrint(plateId: number): Promise<void> {
-    if (!inspectorHandle || inspectorBusy || !klippy.ready) return;
-    
-    const plate = inspectorHandle.inspection.plates.find((p) => p.id === plateId);
-    if (!plate?.gcodePath) return;
-
-    inspectorBusy = true;
-    try {
-      const blob = await inspectorHandle.plateGcode(plateId);
-      const filename = `${inspectorHandle.inspection.vendor}_plate${plateId}.gcode`;
-      
-      const fd = new FormData();
-      fd.append('root', 'gcodes');
-      fd.append('print', 'true');
-      fd.append('file', blob, filename);
-
-      const h = api.moonrakerFor(api.printer.id);
-      const xhr = new XMLHttpRequest();
-      xhr.open('POST', `${h.httpBaseUrl}/server/files/upload`);
-      const tok = (h as { authToken?: string }).authToken;
-      if (tok) xhr.setRequestHeader('Authorization', `Bearer ${tok}`);
-
-      await new Promise<void>((resolve, reject) => {
-        xhr.onload = () => {
-          if (xhr.status >= 200 && xhr.status < 300) resolve();
-          else reject(new Error('upload_failed'));
-        };
-        xhr.onerror = () => reject(new Error('upload_error'));
-        xhr.send(fd);
-      });
-
-      inspectorOpen = false;
-      inspectorHandle = null;
-    } catch {
-      uploadError = i18n.t('system.uploadPrint.uploadFailed');
-    } finally {
-      inspectorBusy = false;
-    }
-  }
-
-  function startUpload(file: File): void {
-    // Перехват .3mf — открываем инспектор вместо загрузки
-    if (file.name.toLowerCase().endsWith('.3mf')) {
-      handleThreeMF(file);
-      return;
-    }
-
-    if (uploadProgress !== null) return;
-
+  /** Uploading cannot use request(), but print start must use it so guards run. */
+  async function uploadGcode(file: File, printerId: string, signal?: AbortSignal | null): Promise<void> {
+    if (uploadProgress !== null || signal?.aborted) return;
     uploadError = '';
     uploadProgress = 0;
-
-    // FREEZE-матрица: upload есть всегда (Moonraker-level), print-шаг пропускаем,
-    // если Klipper не ready. Guard здесь, а не в чекбоксе: свернутый rail и
-    // drag&drop идут мимо развёрнутой секции.
     const willPrint = printAfter && klippy.ready;
     if (printAfter && !klippy.ready) flagPrintSkipped();
-
-    const h = api.moonrakerFor(api.printer.id);
-    const fd = new FormData();
-    fd.append('root', 'gcodes');
-    fd.append('print', willPrint ? 'true' : 'false');
-    fd.append('file', file, file.name);
-
-    const xhr = new XMLHttpRequest();
-    xhr.open('POST', `${h.httpBaseUrl}/server/files/upload`);
-
-    const tok = (h as { authToken?: string }).authToken;
-    if (tok) xhr.setRequestHeader('Authorization', `Bearer ${tok}`);
-
-    xhr.upload.onprogress = (e) => {
-      if (e.lengthComputable) uploadProgress = Math.round((e.loaded / e.total) * 100);
-    };
-    xhr.onload = () => {
+    const h = api.moonrakerFor(printerId);
+    let uploaded = false;
+    try {
+      await uploadSystemGcode(h, file, willPrint, signal,
+        percent => { uploadProgress = percent; }, () => { uploaded = true; });
+    } catch {
+      if (!signal?.aborted) uploadError = i18n.t(uploaded ? 'system.uploadPrint.printFailed' : 'system.uploadPrint.uploadFailed');
+    } finally {
       uploadProgress = null;
-      if (xhr.status < 200 || xhr.status >= 300) {
-        uploadError = i18n.t('system.uploadPrint.uploadFailed');
-      }
-    };
-    xhr.onerror = () => {
-      uploadProgress = null;
-      uploadError = i18n.t('system.uploadPrint.uploadFailed');
-    };
-    xhr.send(fd);
+    }
+  }
+
+  /** A dropped or chosen file belongs to the printer captured by its action. */
+  function startUpload(file: File, printerId: string | null, signal?: AbortSignal | null): Promise<void> | undefined {
+    if (!printerId || signal?.aborted) return;
+    if (file.name.toLowerCase().endsWith('.3mf')) {
+      return handleThreeMF(file, printerId, signal);
+    }
+    return uploadGcode(file, printerId, signal);
   }
 
   function onDrop(e: DragEvent): void {
     e.preventDefault();
     const f = e.dataTransfer?.files?.[0];
-    if (f) startUpload(f);
+    if (f) act(e.currentTarget as Element, 'upload-dropped-file', (printerId, signal) => startUpload(f, printerId, signal), 'printer');
   }
 
   // Для оверлея инспектора: canPrint = klippy.ready && не печатает
@@ -350,7 +296,7 @@
       <button
         class="nav-item collapsed estop-item"
         disabled={!klippy.ready}
-        onclick={() => store.estop()}
+        onclick={(event) => act(event.currentTarget, 'emergency-stop', printerId => command(printerId, core => core.estop()), 'printer')}
         title={!klippy.ready ? i18n.t('common.klipperNotReady') : i18n.t('system.eStop.title')}
       >
         <span class="nav-icon"><Icon name="estop" size={20}/></span>
@@ -360,7 +306,7 @@
         class="nav-item collapsed"
         class:warn={!klippy.ready}
         disabled={uploadProgress !== null}
-        onclick={() => fileInputEl?.click()}
+        onclick={(event) => act(event.currentTarget, 'upload-file', () => fileInputEl?.click())}
         title={!klippy.ready
           ? `${i18n.t('system.uploadPrint.title')} — ${i18n.t('system.uploadPrint.printSkipped')}`
           : `${i18n.t('system.uploadPrint.title')} (${printAfterShown ? i18n.t('system.uploadPrint.printAfterOn') : i18n.t('system.uploadPrint.printAfterOff')})`}
@@ -384,7 +330,7 @@
         class="estop"
         disabled={!klippy.ready}
         title={!klippy.ready ? i18n.t('common.klipperNotReady') : undefined}
-        onclick={() => store.estop()}
+        onclick={(event) => act(event.currentTarget, 'emergency-stop', printerId => command(printerId, core => core.estop()), 'printer')}
       >
         <Icon name="estop" size={20} />
         {i18n.t('system.eStop.label')}
@@ -402,10 +348,10 @@
               class="dropzone"
               ondrop={onDrop}
               ondragover={(e) => e.preventDefault()}
-              onclick={() => fileInputEl?.click()}
+              onclick={(event) => act(event.currentTarget, 'upload-file', () => fileInputEl?.click())}
               role="button"
               tabindex="0"
-              onkeydown={(e) => e.key === 'Enter' && fileInputEl?.click()}
+              onkeydown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); act(event.currentTarget, 'upload-file', () => fileInputEl?.click()); } }}
             >
               <Icon name="upload" size={20} />
               <span class="dz-text">{i18n.t('system.uploadPrint.dropzone')}</span>
@@ -431,7 +377,7 @@
             <input
               type="checkbox"
               checked={printAfterShown}
-              onchange={onPrintAfterChange}
+              onchange={(event) => act(event.currentTarget, 'toggle-print-after', () => { printAfter = !printAfter; })}
               disabled={!klippy.ready}
             />
             {i18n.t('system.uploadPrint.printAfter')}
@@ -446,7 +392,7 @@
       <section class="sec">
         <button
           class="sec-header acc-toggle"
-          onclick={toggleHost}
+          onclick={(event) => act(event.currentTarget, 'toggle-host-section', toggleHost)}
           aria-expanded={hostOpen}
         >
           <span class="sec-title">{i18n.t('system.host.title')}</span>
@@ -461,13 +407,13 @@
               <button
                 class="btn danger"
                 disabled={store.busy !== ''}
-                onclick={() =>
+                onclick={(event) => act(event.currentTarget, 'request-host-shutdown', () =>
                   ask(
                     i18n.t('system.host.shutdown'),
                     i18n.t('system.host.shutdownConfirm'),
                     i18n.t('system.host.shutdown'),
-                    () => store.hostShutdown(),
-                  )}
+                    core => core.hostShutdown(),
+                  ))}
               >
                 <Icon name="power" size={14} />
                 {i18n.t('system.host.shutdown')}
@@ -476,13 +422,13 @@
               <button
                 class="btn"
                 disabled={store.busy !== ''}
-                onclick={() =>
+                onclick={(event) => act(event.currentTarget, 'request-host-reboot', () =>
                   ask(
                     i18n.t('system.host.reboot'),
                     i18n.t('system.host.rebootConfirm'),
                     i18n.t('system.host.reboot'),
-                    () => store.hostReboot(),
-                  )}
+                    core => core.hostReboot(),
+                  ))}
               >
                 <Icon name="refresh" size={14} />
                 {i18n.t('system.host.reboot')}
@@ -497,7 +443,7 @@
         <section class="sec">
           <button
             class="sec-header acc-toggle"
-            onclick={toggleServices}
+            onclick={(event) => act(event.currentTarget, 'toggle-services-section', toggleServices)}
             aria-expanded={servicesOpen}
           >
             <span class="sec-title">{i18n.t('system.services.title')}</span>
@@ -530,13 +476,13 @@
                         class="icon-btn"
                         disabled={store.busy !== ''}
                         title={i18n.t('system.services.restart')}
-                        onclick={() =>
+                        onclick={(event) => act(event.currentTarget, 'request-service-restart', () =>
                           ask(
                             i18n.t('system.services.restart'),
                             i18n.t('system.services.confirmRestart', { name: svc }),
                             i18n.t('system.services.restart'),
-                            () => store.serviceAction(svc, 'restart'),
-                          )}
+                            core => core.serviceAction(svc, 'restart'),
+                          ), 'view', { service: svc })}
                       >
                         <Icon name="refresh" size={14} />
                       </button>
@@ -546,13 +492,13 @@
                           class="icon-btn"
                           disabled={store.busy !== ''}
                           title={i18n.t('system.services.stop')}
-                          onclick={() =>
+                          onclick={(event) => act(event.currentTarget, 'request-service-stop', () =>
                             ask(
                               i18n.t('system.services.stop'),
                               i18n.t('system.services.confirmStop', { name: svc }),
                               i18n.t('system.services.stop'),
-                              () => store.serviceAction(svc, 'stop'),
-                            )}
+                              core => core.serviceAction(svc, 'stop'),
+                            ), 'view', { service: svc })}
                         >
                           <Icon name="stop" size={14} />
                         </button>
@@ -561,13 +507,13 @@
                           class="icon-btn"
                           disabled={store.busy !== ''}
                           title={i18n.t('system.services.start')}
-                          onclick={() =>
+                          onclick={(event) => act(event.currentTarget, 'request-service-start', () =>
                             ask(
                               i18n.t('system.services.start'),
                               i18n.t('system.services.confirmStart', { name: svc }),
                               i18n.t('system.services.start'),
-                              () => store.serviceAction(svc, 'start'),
-                            )}
+                              core => core.serviceAction(svc, 'start'),
+                            ), 'view', { service: svc })}
                         >
                           <Icon name="play" size={14} />
                         </button>
@@ -586,7 +532,7 @@
         <section class="sec">
           <button
             class="sec-header acc-toggle"
-            onclick={togglePower}
+            onclick={(event) => act(event.currentTarget, 'toggle-power-section', togglePower)}
             aria-expanded={powerOpen}
           >
             <span class="sec-title">{i18n.t('system.power.title')}</span>
@@ -612,7 +558,7 @@
                       title={dev.status === 'on'
                         ? i18n.t('system.power.off')
                         : i18n.t('system.power.on')}
-                      onclick={() => store.powerSet(dev.device, dev.status === 'on' ? 'off' : 'on')}
+                      onclick={(event) => act(event.currentTarget, 'set-power-device', printerId => command(printerId, core => core.powerSet(dev.device, dev.status === 'on' ? 'off' : 'on')), 'printer', { device: dev.device })}
                     >
                       <Icon name="power" size={14} />
                     </button>
@@ -625,7 +571,7 @@
       {/if}
       {#if store.access.available}
         <section class="sec">
-          <button class="sec-header acc-toggle" onclick={toggleAccounts} aria-expanded={accountsOpen}>
+          <button class="sec-header acc-toggle" onclick={(event) => act(event.currentTarget, 'toggle-accounts-section', toggleAccounts)} aria-expanded={accountsOpen}>
             <span class="sec-title">{i18n.t('system.accounts.title')}</span>
             <span class="chev" class:open={accountsOpen}>
               <Icon name="chevron-down" size={16} />
@@ -642,7 +588,7 @@
                     </p>
                   {/if}
 
-                  <button class="btn danger" onclick={doLogout}>
+                  <button class="btn danger" onclick={(event) => act(event.currentTarget, 'logout', doLogout, 'printer')}>
                     <Icon name="logout" size={14} />
                     {i18n.t('system.accounts.logout')}
                   </button>
@@ -662,13 +608,13 @@
                           class="icon-btn"
                           title={i18n.t('system.accounts.delete')}
                           disabled={store.busy !== ''}
-                          onclick={() =>
+                          onclick={(event) => act(event.currentTarget, 'request-user-delete', () =>
                             ask(
                               i18n.t('system.accounts.delete'),
                               i18n.t('system.accounts.confirmDelete', { name: u }),
                               i18n.t('system.accounts.delete'),
-                              () => store.deleteUser(u),
-                            )}
+                              core => core.deleteUser(u),
+                            ), 'view', { user: u })}
                         >
                           <Icon name="x" size={14} />
                         </button>
@@ -683,11 +629,14 @@
                   <button
                     class="btn"
                     disabled={store.busy !== '' || !newUserName || !newUserPass}
-                    onclick={() => {
-                      store.addUser(newUserName, newUserPass);
+                    onclick={(event) => act(event.currentTarget, 'add-user', printerId => {
+                      const username = newUserName;
+                      const password = newUserPass;
+                      const result = command(printerId, core => core.addUser(username, password));
                       newUserName = '';
                       newUserPass = '';
-                    }}
+                      return result;
+                    }, 'printer')}
                   >
                     <Icon name="plus" size={14} />
                     {i18n.t('system.accounts.add')}
@@ -701,11 +650,14 @@
                     <button
                       class="btn"
                       disabled={store.busy !== '' || !curPass || !newPass}
-                      onclick={() => {
-                        store.changePassword(curPass, newPass);
+                    onclick={(event) => act(event.currentTarget, 'change-password', printerId => {
+                      const current = curPass;
+                      const next = newPass;
+                      const result = command(printerId, core => core.changePassword(current, next));
                         curPass = '';
                         newPass = '';
-                      }}
+                      return result;
+                    }, 'printer')}
                     >
                       {i18n.t('system.accounts.changePassword')}
                     </button>
@@ -730,10 +682,11 @@
   accept=".gcode,.g,.gc,.gco,.3mf"
   hidden
   bind:this={fileInputEl}
-  onchange={(e) => {
-    const f = (e.currentTarget as HTMLInputElement).files?.[0];
-    if (f) startUpload(f);
-    (e.currentTarget as HTMLInputElement).value = '';
+  onchange={(event) => {
+    const f = event.currentTarget.files?.[0];
+    event.currentTarget.value = '';
+    // The file input is hidden, so the owner action must originate from the visible panel.
+    if (f) act(rootEl, 'upload-picked-file', (printerId, signal) => startUpload(f, printerId, signal), 'printer');
   }}
 />
 
@@ -743,7 +696,12 @@
   message={confirm?.message ?? ''}
   confirmLabel={confirm?.label ?? i18n.t('system.confirm')}
   danger={true}
-  onConfirm={() => confirm?.action()}
+  {actionBridge}
+  onConfirm={(context, signal) => {
+    const selected = confirm;
+    if (!selected || signal?.aborted || context?.printerId !== selected.printerId) return;
+    return command(selected.printerId, selected.action);
+  }}
   onClose={() => (confirm = null)}
 />
 
@@ -754,12 +712,13 @@
   canPrint={canPrint}
   printHint={printHint}
   t={i18n.t}
+  {actionBridge}
   onClose={() => {
     inspectorOpen = false;
     inspectorHandle = null;
   }}
-  onUpload={handleUpload}
-  onUploadAndPrint={handleUploadAndPrint}
+  onUpload={(plateId, signal) => uploadPlate(plateId, false, signal)}
+  onUploadAndPrint={(plateId, signal) => uploadPlate(plateId, true, signal)}
 />
 
 <style>

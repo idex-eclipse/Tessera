@@ -7,11 +7,20 @@
 
   import { useSystem } from '../../data/use-system.svelte.ts';
   import { isKlipperBannerVisible, klipperBannerTitleKey } from '../../lib/klipper-banner-state.ts';
+  import { systemActionBridge } from '../../actions';
+  import { runUiAction } from '../../../shared/action-controls';
+  import { runSystemForPrinter } from '../../data/use-system.svelte.ts';
 
   const api = usePluginApi();
   const i18n = api.i18n;
   const store = useSystem(api);
   const klippy = useKlippyState(api); // единственный источник состояния
+  const actionBridge = systemActionBridge(api);
+
+  /** Run a visible banner gesture in its originating printer context. */
+  function act(element: Element, id: string, run: (printerId: string, signal: AbortSignal | null) => void | Promise<unknown>): void {
+    runUiAction(actionBridge, element, id, (ctx, signal) => ctx?.printerId ? run(ctx.printerId, signal) : undefined, {}, 'printer');
+  }
 
   // видимость — решение плагина (M): только когда Klipper не ready
   let visible = $derived(isKlipperBannerVisible(klippy.state));
@@ -46,18 +55,6 @@
     }
   });
 
-  function restartKlipper(): void {
-    if (pending !== null || store.busy !== '') return;
-    armPending('klipper');
-    void store.serviceAction('klipper', 'restart');
-  }
-
-  function restartFirmware(): void {
-    if (pending !== null || store.busy !== '') return;
-    armPending('firmware');
-    void store.firmwareRestart();
-  }
-
   let klipperDisabled = $derived(pending === 'klipper' || store.busy !== '');
   let firmwareDisabled = $derived(pending !== null || store.busy !== '');
 
@@ -66,8 +63,9 @@
   // /server/files/download для логов НЕ работает
   // ------------------------------------------------------------------
 
-  async function downloadLog(kind: 'klippy' | 'moonraker'): Promise<void> {
-    const h = api.moonrakerFor(api.printer.id);
+  async function downloadLog(printerId: string, kind: 'klippy' | 'moonraker', signal?: AbortSignal | null): Promise<void> {
+    if (signal?.aborted) return;
+    const h = api.moonrakerFor(printerId);
     const headers: Record<string, string> = {};
     const tok = (h as { authToken?: string }).authToken;
     if (tok) headers.Authorization = `Bearer ${tok}`;
@@ -78,13 +76,14 @@
         : `${h.httpBaseUrl}/server/files/moonraker.log`;
 
     try {
-      const res = await fetch(url, { headers });
+      const res = await fetch(url, { headers, signal: signal ?? undefined });
       if (!res.ok) {
         console.error('[system] log download failed:', res.status);
         return;
       }
 
       const blob = await res.blob();
+      if (signal?.aborted) return;
       const objUrl = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = objUrl;
@@ -106,7 +105,11 @@
           <button
             class="btn warn"
             disabled={klipperDisabled}
-            onclick={restartKlipper}
+            onclick={(event) => act(event.currentTarget, 'restart-klipper', async (printerId) => {
+              if (pending !== null || store.busy !== '') return;
+              armPending('klipper');
+              await runSystemForPrinter(api, printerId, system => system.serviceAction('klipper', 'restart'));
+            })}
           >
             {#if pending === 'klipper'}
               <span class="spinner" aria-hidden="true"></span>
@@ -119,7 +122,11 @@
           <button
             class="btn warn"
             disabled={firmwareDisabled}
-            onclick={restartFirmware}
+            onclick={(event) => act(event.currentTarget, 'firmware-restart', async (printerId) => {
+              if (pending !== null || store.busy !== '') return;
+              armPending('firmware');
+              await runSystemForPrinter(api, printerId, system => system.firmwareRestart());
+            })}
           >
             {#if pending === 'firmware'}
               <span class="spinner" aria-hidden="true"></span>
@@ -129,12 +136,12 @@
             {i18n.t('system.klipperBanner.firmwareRestart')}
           </button>
 
-          <button class="btn" onclick={() => downloadLog('klippy')}>
+          <button class="btn" onclick={(event) => act(event.currentTarget, 'download-klippy-log', (printerId, signal) => downloadLog(printerId, 'klippy', signal))}>
             <Icon name="download" size={14} />
             {i18n.t('system.klipperBanner.downloadKlippyLog')}
           </button>
 
-          <button class="btn" onclick={() => downloadLog('moonraker')}>
+          <button class="btn" onclick={(event) => act(event.currentTarget, 'download-moonraker-log', (printerId, signal) => downloadLog(printerId, 'moonraker', signal))}>
             <Icon name="download" size={14} />
             {i18n.t('system.klipperBanner.downloadMoonrakerLog')}
           </button>
@@ -144,7 +151,7 @@
           <div class="kb-title">
             <Icon name="warning" size={16} />
             <span>{title}</span>
-            <KlipperErrorHelp message={klippy.stateMessage} />
+            <KlipperErrorHelp message={klippy.stateMessage} {actionBridge} />
           </div>
 
           {#if klippy.stateMessage}

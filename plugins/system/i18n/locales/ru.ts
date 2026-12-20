@@ -171,6 +171,7 @@ export const ru = {
       uploading: 'Загружается {name}…',
       uploaded: 'Загружено, запускаю печать…',
       uploadFailed: 'Ошибка загрузки',
+      printFailed: 'Файл загружен, но печать запустить не удалось.',
       printSkipped: 'Печать пропущена — Klipper не готов',
       parseFailed: 'Не удалось разобрать файл 3MF.',
       printingBusy: 'Принтер занят.',

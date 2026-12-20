@@ -8,6 +8,8 @@
   import { collectHealthIssues, countCritical, type HealthIssue } from '../../lib/health-issues';
   import { pageHash } from '../../../shared/page-nav';
   import { placeChipPopover } from '../../../shared/popover-align.ts';
+  import { runUiAction } from '../../../shared/action-controls';
+  import { systemActionBridge } from '../../actions';
   import StatusChip from '../page/panels/health/StatusChip.svelte';
 
   let {
@@ -27,6 +29,12 @@
   const ctxApi = useWidget();
   const api = mpuApi ?? ctxApi;
   const i18n = useI18n();
+  const actionBridge = systemActionBridge(api);
+
+  /** The card keeps navigation and popover gestures in its own System view. */
+  function act(element: Element, id: string, run: () => void): void {
+    runUiAction(actionBridge, element, id, run);
+  }
 
   const injected = mpuParams ?? params;
   const printerId = injected?.printerId ?? api.printer.id;
@@ -192,7 +200,7 @@
     class="fh-indicator"
     class:open={popoverOpen}
     bind:this={btnEl}
-    onclick={openPopover}
+    onclick={(event) => act(event.currentTarget, 'open-health-popover', openPopover)}
     title={indicatorTitle}
     aria-label={indicatorTitle}
     aria-expanded={popoverOpen}
@@ -201,7 +209,7 @@
   </button>
 
   {#if popoverOpen}
-    <div class="fh-backdrop" onclick={closePopover} role="presentation"></div>
+    <div class="fh-backdrop" onclick={(event) => act(event.currentTarget, 'close-health-popover', closePopover)} role="presentation"></div>
   {/if}
 
   <!-- Hidden popover content remains connected so extension reports stay current. -->
@@ -236,7 +244,7 @@
       {/each}
     </div>
 
-    <button type="button" class="fh-open" onclick={openMonitoring}>
+    <button type="button" class="fh-open" onclick={(event) => act(event.currentTarget, 'open-fleet-monitoring', openMonitoring)}>
       {i18n.t('fleet.health.openMonitoring')}
     </button>
   </div>

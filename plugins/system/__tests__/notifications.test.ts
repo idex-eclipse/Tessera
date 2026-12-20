@@ -253,6 +253,7 @@ describe('startNotificationProducers', () => {
         pageId: 'machine',
         section: 'monitoring',
         labelKey: 'system.notifications.openMonitoring',
+        actionId: 'open-monitoring',
       },
     };
     expect(pushed.filter((notification) => notification.label !== 'system.notifications.src.gcode'))

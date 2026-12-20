@@ -501,9 +501,10 @@ function createSystemCore(api: PluginApi, printerId: string | null) {
     }
   }
 
-  function estop(): void {
+  async function estop(): Promise<void> {
     const h = safeHandle();
-    h?.request('printer.emergency_stop').catch((e) => {
+    if (!h) return;
+    await h.request('printer.emergency_stop').catch((e) => {
       console.error('[system] estop', e);
       reportSystemActionError(api, printerId ?? api.printer.id, 'estop', e);
     });
@@ -699,6 +700,16 @@ const keeper = createCoreKeeper<SystemStore>({
   create: (pid, api) => createSystemCore(api, pid),
   cap: 4,
 });
+
+/** Hold one printer's System core until an action finishes, even if the active tab changes. */
+export async function runSystemForPrinter<T>(
+  api: PluginApi, printerId: string,
+  run: (store: SystemStore) => T | Promise<T>,
+): Promise<T> {
+  const core = keeper.acquire(printerId, api);
+  try { return await run(core); }
+  finally { keeper.release(printerId); }
+}
 
 /**
  * Хук системной информации.

@@ -17,17 +17,7 @@ export const pageIcons: Record<string, string> = {
 };
 
 export { guardSystemPrintSafety } from './guards.ts';
-export {
-  hotkeyOpenMachine,
-  hotkeyRefreshMachine,
-  hotkeyUploadFile,
-  hotkeyTogglePrintAfter,
-  hotkeyTabOverview,
-  hotkeyTabMonitoring,
-  hotkeyTabMaintenance,
-  hotkeyTabLeft,
-  hotkeyTabRight,
-} from './hotkeys.ts';
+export { openMachine, openSystemMonitoring, setupSystemActions } from './actions.ts';
 
 defineMpuElement('mpu-system-page', SystemPage);
 defineMpuElement('mpu-system-right-panel', SystemRightPanel);

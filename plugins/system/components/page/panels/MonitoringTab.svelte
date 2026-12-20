@@ -7,10 +7,12 @@
   import McuDetailsDialog from './health/McuDetailsDialog.svelte';
   import TmcTable from './health/TmcTable.svelte';
   import Panel from './Panel.svelte';
+  import { systemActionBridge } from '../../../actions';
 
   const api = usePluginApi();
   const i18n = api.i18n;
   const health = useHealth(api);
+  const actionBridge = systemActionBridge(api);
 
   let details = $state<McuHealth | null>(null);
 
@@ -39,7 +41,7 @@
         <Panel title={i18n.t('system.mcu.title')}>
           <div class="mcu-grid">
             {#each health.mcus as mcu (mcu.name)}
-              <McuCard {mcu} onDetails={(m) => (details = m)} />
+              <McuCard {mcu} onDetails={(m) => (details = m)} {actionBridge} />
             {/each}
           </div>
         </Panel>
@@ -65,7 +67,7 @@
 </div>
 
 {#if detailsLive}
-  <McuDetailsDialog mcu={detailsLive} onClose={() => (details = null)} />
+  <McuDetailsDialog mcu={detailsLive} onClose={() => (details = null)} {actionBridge} />
 {/if}
 
 <style>

@@ -2,11 +2,21 @@
   import { usePluginApi } from '../../../../plugin-sdk/src/svelte/index';
   import { useSystem } from '../../data/use-system.svelte';
   import PickerSection from '../../../shared/PickerAccordion.svelte';
+  import { runUiAction } from '../../../shared/action-controls';
+  import { systemActionBridge } from '../../actions';
 
   let { params = {} }: { params?: Record<string, string> } = $props();
 
   const api = usePluginApi();
   const i18n = api.i18n;
+  const actionBridge = systemActionBridge(api);
+
+  /** The shared picker heading has no System-specific action code of its own. */
+  function bindPickerTrigger(node: HTMLButtonElement, toggle: () => void): () => void {
+    const click = () => runUiAction(actionBridge, node, 'toggle-power-picker', toggle);
+    node.addEventListener('click', click);
+    return () => node.removeEventListener('click', click);
+  }
   const system = useSystem(api);
 
   let rootEl = $state<HTMLDivElement | null>(null);
@@ -46,9 +56,9 @@
     <p class="picker-empty">{i18n.t('chipPickers.empty')}</p>
   {:else}
     <div class="picker-accs">
-      <PickerSection title={i18n.t('system.power.chipSection')} count={items.length}>
+      <PickerSection title={i18n.t('system.power.chipSection')} count={items.length} bindTrigger={bindPickerTrigger}>
         {#each items as it (it.id)}
-          <button class="picker-item" onclick={() => pick(it.id)}>
+          <button class="picker-item" onclick={(event) => runUiAction(actionBridge, event.currentTarget, 'pick-power-device', () => pick(it.id), { device: it.id })}>
             <span class="picker-name">{it.label}</span>
           </button>
         {/each}

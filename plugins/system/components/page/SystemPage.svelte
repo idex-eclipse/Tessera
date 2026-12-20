@@ -3,6 +3,7 @@
   import type { ExtensionRef } from '../../../../plugin-sdk/src/types';
 
   import Tabs, { type TabItem } from '../../../shared/tabs/Tabs.svelte';
+  import { bindSystemPage, systemActionBridge } from '../../actions';
   import { worstSeverity } from '../../lib/health-utils';
   import { SYSTEM_TABS, systemUiState } from '../../state/system-ui-state.svelte.ts';
   import { useHealth } from '../../data/use-health.svelte.ts';
@@ -18,16 +19,8 @@
   const i18n = api.i18n;
   const store = useSystem(api);
   const health = useHealth(api);
-
-  // hotkey Alt+R: обновить данные страницы
-  let lastRefreshSeq = systemUiState.refreshSeq;
-  $effect(() => {
-    const seq = systemUiState.refreshSeq;
-    if (seq === lastRefreshSeq) return;
-    lastRefreshSeq = seq;
-    void store.refresh();
-    void health.refresh();
-  });
+  const actionBridge = systemActionBridge(api);
+  let pageEl = $state<HTMLDivElement | null>(null);
 
   let worst = $derived(
     worstSeverity(health.summary.host, health.summary.mcu, health.summary.drivers),
@@ -79,13 +72,26 @@
   function select(id: string): void {
     if (tabs.some((t) => t.id === id)) systemUiState.activeTab = id;
   }
+
+  // The page controller makes shortcuts unavailable when the Machine view is replaced or unmounted.
+  $effect(() => {
+    if (!pageEl) return;
+    return bindSystemPage(api, {
+      element: pageEl,
+      printerId: () => api.printer.id,
+      refresh: async () => { await Promise.all([store.refresh(), health.refresh()]); },
+      select,
+      hasTab: id => tabs.some(tab => tab.id === id),
+    });
+  });
+  $effect(() => { void tabs; api.actions.invalidate(); });
 </script>
 
-<!-- та же компоновка, что у страницы Calibrations: карточка → ряд вкладок → тело с панелями -->
-<div class="card">
-  <Tabs {tabs} active={systemUiState.activeTab} onSelect={select} label={i18n.t('system.tabs.label')}>
+<!-- Keep the mounted page as the shortcut's owner even when extension tabs change. -->
+<div class="card" bind:this={pageEl}>
+  <Tabs {tabs} active={systemUiState.activeTab} onSelect={select} {actionBridge} label={i18n.t('system.tabs.label')}>
     {#snippet trailing()}
-      <HealthStrip summary={health.summary} onOpen={() => (systemUiState.activeTab = 'monitoring')} />
+      <HealthStrip summary={health.summary} onOpen={() => select('monitoring')} {actionBridge} />
     {/snippet}
 
     <div class="body">

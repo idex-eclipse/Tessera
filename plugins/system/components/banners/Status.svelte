@@ -4,6 +4,8 @@
   import Icon from '../../../shared/icons/Icon.svelte';
   import ConfirmDialog from '../../../shared/confirm-dialog.svelte';
   import HeaderHelp from '../../../shared/header-help/HeaderHelp.svelte';
+  import { runUiAction } from '../../../shared/action-controls';
+  import { systemActionBridge } from '../../actions';
 
   import StatusSettingsMenu from '../shared/StatusSettingsMenu.svelte';
   import StatusStats from '../shared/StatusStats.svelte';
@@ -19,6 +21,7 @@
   const api = usePluginApi();
   const i18n = api.i18n;
   const store = usePrintStatus(api);
+  const actionBridge = systemActionBridge(api);
 
   const prefs = useStatusPrefs(api);
   let mode = $derived(prefs.mode);
@@ -46,19 +49,20 @@
   });
 
   /** Runs a contributed action with the print context documented for the point. */
-  function runExtAction(ref: string): void {
-    void api.extensions.invoke(ref, { state: m.state, filename: m.filename });
+  function runExtAction(ref: string): Promise<void> {
+    return api.extensions.invoke(ref, { state: m.state, filename: m.filename });
   }
 
   // ---------------- pause / resume / cancel ----------------
   let busy = $state('');
   let confirmCancel = $state(false);
 
-  async function act(method: 'printer.print.pause' | 'printer.print.resume' | 'printer.print.cancel'): Promise<void> {
+  async function act(printerId: string | null, method: 'printer.print.pause' | 'printer.print.resume' | 'printer.print.cancel', signal?: AbortSignal | null): Promise<void> {
+    if (!printerId || signal?.aborted) return;
     if (busy) return;
     busy = method;
     try {
-      await api.moonrakerFor(api.printer.id).request(method);
+      await api.moonrakerFor(printerId).request(method);
     } catch (e) {
       console.error('[status] print action failed:', method, e);
     } finally {
@@ -100,7 +104,7 @@
                   class="sb-btn"
                   disabled={busy !== ''}
                   title={i18n.t('system.status.pause')}
-                  onclick={() => act('printer.print.pause')}
+                  onclick={(event) => runUiAction(actionBridge, event.currentTarget, 'pause-print', (ctx, signal) => act(ctx?.printerId ?? null, 'printer.print.pause', signal), {}, 'printer')}
                 >
                   <Icon name="pause" size={13} />
                   {i18n.t('system.status.pause')}
@@ -110,7 +114,7 @@
                   class="sb-btn"
                   disabled={busy !== ''}
                   title={i18n.t('system.status.resume')}
-                  onclick={() => act('printer.print.resume')}
+                  onclick={(event) => runUiAction(actionBridge, event.currentTarget, 'resume-print', (ctx, signal) => act(ctx?.printerId ?? null, 'printer.print.resume', signal), {}, 'printer')}
                 >
                   <Icon name="play" size={13} />
                   {i18n.t('system.status.resume')}
@@ -120,7 +124,7 @@
                 class="sb-btn danger"
                 disabled={busy !== ''}
                 title={i18n.t('system.status.cancel')}
-                onclick={() => (confirmCancel = true)}
+                onclick={(event) => runUiAction(actionBridge, event.currentTarget, 'request-cancel-print', () => { confirmCancel = true; })}
               >
                 <Icon name="stop" size={13} />
                 {i18n.t('system.status.cancel')}
@@ -129,7 +133,7 @@
               <!-- banner-status-actions (append): extra buttons drawn by us from the extensions' actions;
                    print controls above are intentionally not replaceable. -->
               {#each extActions as a (a.ref)}
-                <button class="sb-btn" title={a.title} onclick={() => runExtAction(a.ref)}>
+                <button class="sb-btn" title={a.title} onclick={(event) => runUiAction(actionBridge, event.currentTarget, 'invoke-banner-extension', () => runExtAction(a.ref), { ref: a.ref })}>
                   {#if a.icon}<Icon name={a.icon} size={13} />{/if}
                   {a.title}
                 </button>
@@ -140,7 +144,7 @@
               class="sb-chev"
               title={i18n.t('system.status.fields')}
               aria-expanded={fieldsOpen}
-              onclick={toggleFields}
+              onclick={(event) => runUiAction(actionBridge, event.currentTarget, 'toggle-banner-fields', toggleFields)}
             >
               <span class="chev" class:open={fieldsOpen}>
                 <Icon name="chevron-down" size={14} />
@@ -150,7 +154,7 @@
 
           <span class="banner-actions">
             <StatusSettingsMenu {api} showBannerToggle={false} />
-            <HeaderHelp title={i18n.t('system.status.help.Title')}>
+            <HeaderHelp title={i18n.t('system.status.help.Title')} {actionBridge}>
               <h4>{i18n.t('system.status.help.ModesTitle')}</h4>
               <p>{i18n.t('system.status.help.ModesText')}</p>
 
@@ -179,10 +183,8 @@
   message={i18n.t('system.status.cancelConfirm')}
   confirmLabel={i18n.t('system.status.cancel')}
   danger={true}
-  onConfirm={() => {
-    confirmCancel = false;
-    void act('printer.print.cancel');
-  }}
+  {actionBridge}
+  onConfirm={(context, signal) => act(context?.printerId ?? null, 'printer.print.cancel', signal)}
   onClose={() => (confirmCancel = false)}
 />
 

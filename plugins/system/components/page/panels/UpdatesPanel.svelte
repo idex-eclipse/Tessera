@@ -6,16 +6,31 @@
 
   import { useSystem, type UpdateItemModel } from '../../../data/use-system.svelte.ts';
   import ConfirmDialog from '../../../../shared/confirm-dialog.svelte';
+  import { runUiAction } from '../../../../shared/action-controls';
+  import { systemActionBridge } from '../../../actions';
+  import { runSystemForPrinter, type SystemStore } from '../../../data/use-system.svelte.ts';
 
   const api = usePluginApi();
   const i18n = api.i18n;
   const store = useSystem(api);
+  const actionBridge = systemActionBridge(api);
+
+  /** Update requests retain the printer captured by the originating action. */
+  function act(element: Element, id: string, run: (printerId: string | null) => void | Promise<unknown>, target: 'printer' | 'view' = 'view', params: Record<string, string> = {}): void {
+    runUiAction(actionBridge, element, id, context => run(context?.printerId ?? null), params, target);
+  }
+
+  function command(printerId: string | null, run: (core: SystemStore) => void | Promise<unknown>): Promise<unknown> | undefined {
+    return printerId ? runSystemForPrinter(api, printerId, run) : undefined;
+  }
 
   let expanded = $state<Record<string, boolean>>({});
   let logEl = $state<HTMLDivElement | null>(null);
-  let confirm = $state<{ title: string; message: string; label: string; action: () => void } | null>(
+  let confirm = $state<{ title: string; message: string; label: string; printerId: string; action: (core: SystemStore) => void | Promise<unknown> } | null>(
     null,
   );
+
+  $effect(() => api.onPrinterChange(() => { confirm = null; }));
 
   function toggle(name: string): void {
     expanded = { ...expanded, [name]: !expanded[name] };
@@ -76,7 +91,7 @@
         class="icon-btn"
         title={i18n.t('system.updates.refresh')}
         disabled={store.busy !== '' || store.updates.busy}
-        onclick={() => store.refreshUpdates()}
+        onclick={(event) => act(event.currentTarget, 'refresh-updates', printerId => command(printerId, core => core.refreshUpdates()), 'printer')}
       >
         <Icon name="refresh" size={14} />
       </button>
@@ -87,15 +102,13 @@
         {@const upd = hasUpdate(item)}
         {@const badges = statusBadges(item)}
         <div class="item">
-          <button
-            class="row"
-            onclick={() => toggle(item.name)}
-            aria-expanded={!!expanded[item.name]}
-          >
+          <!-- Sibling buttons keep update commands independent of the row disclosure. -->
+          <div class="row">
+            <button class="row-summary" onclick={(event) => act(event.currentTarget, 'toggle-update-details', () => toggle(item.name), 'view', { item: item.name })} aria-expanded={!!expanded[item.name]}>
             <span class="chev" class:open={expanded[item.name]}>
               <Icon name="chevron-down" size={14} />
             </span>
-            <div class="row-main">
+            <span class="row-main">
               <span class="row-name">
                 {item.name}
                 <span class="row-type">· {item.configuredType}</span>
@@ -112,9 +125,9 @@
                   {#if item.owner}· {item.owner}{/if}
                 {/if}
               </span>
-            </div>
+            </span>
 
-            <div class="badge-row">
+            <span class="badge-row">
               {#each badges as b (b.label)}
                 <span class="badge {b.cls}">{b.label}</span>
               {/each}
@@ -123,33 +136,15 @@
               {:else if item.type !== 'system'}
                 <span class="badge ok">{i18n.t('system.updates.upToDate')}</span>
               {/if}
-            </div>
+            </span>
+            </button>
 
             <div class="row-actions">
-              {#if item.type !== 'system' && upd}
+              {#if upd}
                 <button
                   class="btn"
                   disabled={store.busy !== '' || store.updates.busy}
-                  onclick={(e) => {
-                    e.stopPropagation();
-                    store.updateItem(item.name);
-                  }}
-                >
-                  {#if store.updates.busy}
-                    <Loader size="sm" inline text="" />
-                  {:else}
-                    <Icon name="download" size={14} />
-                  {/if}
-                  {i18n.t('system.updates.update')}
-                </button>
-              {:else if item.type === 'system' && upd}
-                <button
-                  class="btn"
-                  disabled={store.busy !== '' || store.updates.busy}
-                  onclick={(e) => {
-                    e.stopPropagation();
-                    store.updateItem(item.name);
-                  }}
+                  onclick={(event) => act(event.currentTarget, 'update-item', printerId => command(printerId, core => core.updateItem(item.name)), 'printer', { item: item.name })}
                 >
                   {#if store.updates.busy}
                     <Loader size="sm" inline text="" />
@@ -164,8 +159,7 @@
                 <button
                   class="btn"
                   disabled={store.busy !== '' || store.updates.busy}
-                  onclick={(e) => {
-                    e.stopPropagation();
+                  onclick={(event) => act(event.currentTarget, 'request-update-rollback', () => {
                     confirm = {
                       title: i18n.t('system.updates.rollback'),
                       message: i18n.t('system.updates.confirmRollback', {
@@ -173,16 +167,17 @@
                         version: item.rollbackVersion,
                       }),
                       label: i18n.t('system.updates.rollback'),
-                      action: () => store.rollbackItem(item.name),
+                      printerId: api.printer.id,
+                      action: core => core.rollbackItem(item.name),
                     };
-                  }}
+                  }, 'view', { item: item.name })}
                 >
                   <Icon name="rollback" size={14} />
                   {i18n.t('system.updates.rollback')}
                 </button>
               {/if}
             </div>
-          </button>
+          </div>
 
           {#if expanded[item.name]}
             <div class="details">
@@ -299,7 +294,7 @@
         <button
           class="icon-btn"
           title={i18n.t('system.updates.clearLog')}
-          onclick={() => store.clearUpdateLog()}
+          onclick={(event) => act(event.currentTarget, 'clear-update-log', () => store.clearUpdateLog())}
         >
           <Icon name="x" size={14} />
         </button>
@@ -322,7 +317,12 @@
   message={confirm?.message ?? ''}
   confirmLabel={confirm?.label ?? i18n.t('system.confirm')}
   danger={true}
-  onConfirm={() => confirm?.action()}
+  {actionBridge}
+  onConfirm={(context, signal) => {
+    const selected = confirm;
+    if (!selected || signal?.aborted || context?.printerId !== selected.printerId) return;
+    return command(selected.printerId, selected.action);
+  }}
   onClose={() => (confirm = null)}
 />
 
@@ -375,6 +375,19 @@
     background: transparent;
     border: none;
     width: 100%;
+    text-align: start;
+    flex-wrap: wrap;
+  }
+
+  .row-summary {
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
     text-align: start;
     cursor: pointer;
   }
@@ -467,6 +480,7 @@
   .row-actions {
     display: flex;
     gap: var(--space-xs);
+    flex-wrap: wrap;
     flex-shrink: 0;
   }
 

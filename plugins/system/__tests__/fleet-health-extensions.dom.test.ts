@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ExtensionRef, PluginApi } from '../../../plugin-sdk/src/types';
 import HealthPanel from '../components/fleet/HealthPanel.svelte';
+import { attachSystemTestActions } from './helpers/fake-actions';
 
 const state = vi.hoisted(() => ({
   health: {
@@ -68,6 +69,7 @@ async function setup(initial: Report) {
       mount: mountExtension,
     },
   } as unknown as PluginApi;
+  const disposeActions = attachSystemTestActions(api, 'target');
   const target = document.createElement('div');
   document.body.append(target);
   const component = mount(HealthPanel, {
@@ -103,6 +105,7 @@ async function setup(initial: Report) {
     },
     stop(): void {
       unmount(component);
+      disposeActions();
       target.remove();
     },
   };
