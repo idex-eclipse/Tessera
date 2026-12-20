@@ -13,7 +13,8 @@ export interface LimitsState {
   mcr: number; // 0..1
 }
 
-const INITIAL_DEFAULTS: LimitsState = { velocity: 500, accel: 5000, scv: 5, mcr: 0 };
+// Match Klipper's documented printer defaults when a config value is absent.
+const INITIAL_DEFAULTS: LimitsState = { velocity: 500, accel: 5000, scv: 5, mcr: 0.5 };
 const INITIAL_LIMITS: LimitsState = { velocity: 0, accel: 0, scv: 0, mcr: 0 };
 
 // ------------------------------------------------------------------
@@ -44,6 +45,7 @@ function createLimitsCore(api: PluginApi, printerId: string) {
   let limits = $state<LimitsState>({ ...INITIAL_LIMITS });
 
   let generation = 0;
+  let metaRevision = 0;
   let unsubMeta: (() => void) | null = null;
   const unsubs: Array<() => void> = [];
 
@@ -59,10 +61,11 @@ function createLimitsCore(api: PluginApi, printerId: string) {
     return typeof v === 'number' && Number.isFinite(v) ? v : null;
   }
 
-  function script(cmd: string): void {
-    safeHandle()
-      ?.request('printer.gcode.script', { script: cmd })
-      .catch((e) => console.error('[limits] gcode failed:', cmd, e));
+  async function script(cmd: string): Promise<void> {
+    const handle = safeHandle();
+    if (!handle) throw new Error('Limits printer is unavailable');
+    // The Action remains busy until Moonraker accepts or rejects this request.
+    await handle.request('printer.gcode.script', { script: cmd });
   }
 
   function applyDelta(d: any): void {
@@ -84,6 +87,10 @@ function createLimitsCore(api: PluginApi, printerId: string) {
   async function loadMeta(gen: number): Promise<void> {
     const h = safeHandle();
     if (!h) return;
+    const revision = ++metaRevision;
+
+    // A changed config invalidates resets until its new defaults arrive.
+    meta = { ready: false, defaults: meta.defaults };
 
     // defaults: кэш per-printer; при cache-miss — запрос configfile
     let defaults: LimitsState;
@@ -94,7 +101,8 @@ function createLimitsCore(api: PluginApi, printerId: string) {
       const cfgRes = await h
         .request<any>('printer.objects.query', { objects: { configfile: ['settings'] } })
         .catch(() => null);
-      if (gen !== generation) return;
+      if (gen !== generation || revision !== metaRevision) return;
+      if (!cfgRes?.status?.configfile) return;
 
       const settings = (cfgRes?.status?.configfile?.settings ?? {}) as Record<string, any>;
       const p = settings.printer ?? {};
@@ -124,7 +132,7 @@ function createLimitsCore(api: PluginApi, printerId: string) {
         ],
       },
       (d: any) => {
-        if (gen === generation) applyDelta(d);
+        if (gen === generation && revision === metaRevision) applyDelta(d);
       },
       { immediate: true },
     );
@@ -133,20 +141,22 @@ function createLimitsCore(api: PluginApi, printerId: string) {
     const seeded = await h
       .request<any>('printer.objects.query', { objects: { toolhead: null } })
       .catch(() => null);
-    if (gen === generation && seeded?.status) applyDelta(seeded.status);
+    if (gen === generation && revision === metaRevision && seeded?.status) applyDelta(seeded.status);
   }
 
-  function setLimit(patch: Partial<LimitsState>): void {
+  function setLimit(patch: Partial<LimitsState>): Promise<void> {
     const parts: string[] = [];
     if (patch.velocity != null) parts.push(`VELOCITY=${patch.velocity}`);
     if (patch.accel != null) parts.push(`ACCEL=${patch.accel}`);
     if (patch.scv != null) parts.push(`SQUARE_CORNER_VELOCITY=${patch.scv}`);
     if (patch.mcr != null) parts.push(`MINIMUM_CRUISE_RATIO=${patch.mcr}`);
-    if (parts.length > 0) script(`SET_VELOCITY_LIMIT ${parts.join(' ')}`);
+    if (parts.length === 0) return Promise.resolve();
+    return script(`SET_VELOCITY_LIMIT ${parts.join(' ')}`);
   }
 
   function teardown(): void {
     generation++;
+    metaRevision++;
     if (unsubMeta) {
       unsubMeta();
       unsubMeta = null;
@@ -208,6 +218,31 @@ const keeper = createCoreKeeper<LimitsStore>({
   create: (pid, api) => createLimitsCore(api, pid),
   cap: 4,
 });
+
+/** Execute one validated limit against the printer captured by an Action.
+ * @param api The owning Core Widgets API.
+ * @param printerId The Action's captured printer, not the current dashboard tab.
+ * @param field The Klipper limit to change.
+ * @param value The value in Klipper units (ratio for minimum cruise ratio).
+ * @param signal Cancellation before the request is sent.
+ * @returns Moonraker's request completion.
+ */
+export async function runLimitCommand(
+  api: PluginApi, printerId: string, field: keyof LimitsState, value: number, signal: AbortSignal,
+): Promise<void> {
+  if (!printerId || signal.aborted) return;
+  const minimum = field === 'velocity' || field === 'accel' ? 1 : 0;
+  const maximum = field === 'mcr' ? 1 : Infinity;
+  if (!Number.isFinite(value) || value < minimum || value > maximum) return;
+  const core = keeper.acquire(printerId, api);
+  try {
+    // Config defaults must be loaded before reset or a new value can be trusted.
+    if (!core.meta.ready || signal.aborted) return;
+    await core.setLimit({ [field]: value });
+  } finally {
+    keeper.release(printerId);
+  }
+}
 
 /**
  * Хук лимитов скорости/ускорения.

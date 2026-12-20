@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import { ExtensionPoint, useWidget, useI18n } from '../../../../../../plugin-sdk/src/svelte/index';
 
   import SectionAccordion from '../../../../../shared/accordion/SectionAccordion.svelte';
@@ -10,12 +11,32 @@
   import KlipperNotReady from '../../../../../shared/klippy-state/KlippyNotReady.svelte';
   import { useKlippyState } from '../../../../../shared/klippy-state/use-klippy-state.svelte.ts';
   import { useLimits } from '../../../data/use-limits.svelte.ts';
+  import { createLimitCommitter, invokeLimitsAction, type LimitField } from '../../../actions';
 
   const api = useWidget();
   const i18n = useI18n();
   const store = useLimits(api);
   const klippy = useKlippyState(api);
   const sections = useAccordionState(api, 'limits.sections');
+
+  let rootEl = $state<HTMLDivElement | null>(null);
+  // Each slider commits through a printer Action; draft movement remains in SliderField.
+  const committer = createLimitCommitter(
+    api, () => rootEl, () => api.printer.id, () => klippy.ready && store.meta.ready,
+  );
+  onDestroy(() => committer.dispose());
+
+  /** Route the accordion's local display state through its mounted view. */
+  function toggle(section: 'speed' | 'corners', defaultOpen: boolean): void {
+    void invokeLimitsAction(api, rootEl, 'limits-toggle-section', () => {
+      sections.toggle(section, box.narrow, defaultOpen);
+    });
+  }
+
+  /** Reset and slider commits share the same printer operation. */
+  function commit(field: LimitField, value: number): void {
+    committer.commit(field, value);
+  }
 
   let limDef = $derived(store.meta.defaults);
 
@@ -33,13 +54,13 @@
     {#if !klippy.ready}
       <KlipperNotReady />
     {:else}
-      <div class="limits-box" use:observeWidgetBox={(b) => (box = b)}>
+      <div class="limits-box" bind:this={rootEl} use:observeWidgetBox={(b) => (box = b)}>
         <div class="limits">
           <SectionAccordion
             title={i18n.t('widgets.limits.groupSpeed')}
             {accordion}
             open={sections.isOpen('speed', box.narrow, true)}
-            onToggle={() => sections.toggle('speed', box.narrow, true)}
+            onToggle={() => toggle('speed', true)}
             bind:contentHeight={speedHeight}
           >
             <SliderGrid {columns}>
@@ -50,8 +71,8 @@
                 max={Math.max(limDef.velocity, 1)}
                 step={1}
                 unit="mm/s"
-                onCommit={(v) => store.setLimit({ velocity: v })}
-                onReset={() => store.setLimit({ velocity: limDef.velocity })}
+                onCommit={(v) => commit('velocity', v)}
+                onReset={() => commit('velocity', limDef.velocity)}
               />
               <SliderField
                 label={i18n.t('widgets.limits.accel')}
@@ -60,8 +81,8 @@
                 max={Math.max(limDef.accel, 1)}
                 step={1}
                 unit="mm/s²"
-                onCommit={(v) => store.setLimit({ accel: v })}
-                onReset={() => store.setLimit({ accel: limDef.accel })}
+                onCommit={(v) => commit('accel', v)}
+                onReset={() => commit('accel', limDef.accel)}
               />
             </SliderGrid>
           </SectionAccordion>
@@ -70,20 +91,20 @@
             title={i18n.t('widgets.limits.groupCorners')}
             {accordion}
             open={sections.isOpen('corners', box.narrow, false)}
-            onToggle={() => sections.toggle('corners', box.narrow, false)}
+            onToggle={() => toggle('corners', false)}
             bind:contentHeight={cornersHeight}
           >
             <SliderGrid {columns}>
               <SliderField
                 label={i18n.t('widgets.limits.scv')}
                 value={store.limits.scv}
-                min={0.1}
+                min={0}
                 max={Math.max(limDef.scv, 0.1)}
                 step={0.1}
                 unit="mm/s"
                 decimals={1}
-                onCommit={(v) => store.setLimit({ scv: v })}
-                onReset={() => store.setLimit({ scv: limDef.scv })}
+                onCommit={(v) => commit('scv', v)}
+                onReset={() => commit('scv', limDef.scv)}
               />
               <SliderField
                 label={i18n.t('widgets.limits.mcr')}
@@ -92,8 +113,8 @@
                 max={100}
                 step={1}
                 unit="%"
-                onCommit={(v) => store.setLimit({ mcr: v / 100 })}
-                onReset={() => store.setLimit({ mcr: limDef.mcr })}
+                onCommit={(v) => commit('mcr', v / 100)}
+                onReset={() => commit('mcr', limDef.mcr)}
               />
             </SliderGrid>
           </SectionAccordion>
