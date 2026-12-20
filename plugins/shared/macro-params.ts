@@ -11,6 +11,19 @@ export interface MacroParam {
   required: boolean;  // дефолта нет ни в одном вхождении
 }
 
+/** Identify a parameter error without tying command validation to a locale.
+ * @param param The parameter inferred from the macro's G-code.
+ * @param value The user's draft value.
+ * @returns The validation issue, or null when the value can be submitted.
+ */
+export function macroParamIssue(param: MacroParam, value: string): 'required' | 'int' | 'float' | null {
+  const text = value.trim();
+  if (!text) return param.required ? 'required' : null;
+  if (param.type === 'int' && !/^-?\d+$/.test(text)) return 'int';
+  if (param.type === 'float' && !/^-?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(text)) return 'float';
+  return null;
+}
+
 const PARAM_RE =
   /params\s*(?:\.\s*([A-Za-z_]\w*)|\[\s*['"]([A-Za-z_]\w*)['"]\s*\])((?:\s*\|\s*[A-Za-z_]\w+\s*(?:\((?:[^()]*)\))?)*)/g;
 

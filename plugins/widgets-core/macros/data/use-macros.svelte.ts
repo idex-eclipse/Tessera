@@ -124,12 +124,18 @@ function createMacrosCore(api: PluginApi, printerId: string) {
   }
 
   function writeCfg(next: MacrosCfg): void {
-    cfg = next;
+    // Keep the visible draft unchanged if persistent storage rejects the edit.
     settingsApi.set('macros', next);
+    cfg = next;
   }
 
   function commit(): void {
     writeCfg(JSON.parse(JSON.stringify(cfg)));
+  }
+
+  function restoreTransient(snapshot: MacrosCfg): void {
+    // Drag previews mutate only this core; a rejected drop restores its pre-drag view.
+    cfg = JSON.parse(JSON.stringify(snapshot)) as MacrosCfg;
   }
 
   function mutate(fn: (draft: MacrosCfg) => void): void {
@@ -298,10 +304,11 @@ function createMacrosCore(api: PluginApi, printerId: string) {
   }
 
   // Actions with persist
-  function run(name: string): void {
-    safeHandle()
-      ?.request('printer.gcode.script', { script: name })
-      .catch((e) => console.error('[macros] run failed:', name, e));
+  async function run(script: string): Promise<void> {
+    const handle = safeHandle();
+    if (!handle) throw new Error('Macros printer is unavailable');
+    // Returning Moonraker's Promise keeps the owning Action busy through guards and failures.
+    await handle.request('printer.gcode.script', { script });
   }
 
   function setEditMode(v: boolean): void {
@@ -503,6 +510,7 @@ function createMacrosCore(api: PluginApi, printerId: string) {
     placeMacroTransient,
     moveGroupTransient,
     commit,
+    restoreTransient,
     destroy,
   };
 }
@@ -516,6 +524,23 @@ const keeper = createCoreKeeper<MacrosStore>({
   create: (pid, api) => createMacrosCore(api, pid),
   cap: 4,
 });
+
+/** Use the core of an Action's captured printer for the full operation.
+ * @param api The owning Core Widgets API.
+ * @param printerId The printer fixed when the Action started.
+ * @param operation The work to perform with that printer's settings and live macros.
+ * @returns The operation result after releasing its temporary core reference.
+ */
+export async function withMacrosCore<T>(
+  api: PluginApi, printerId: string, operation: (core: MacrosStore) => T | Promise<T>,
+): Promise<T> {
+  const core = keeper.acquire(printerId, api);
+  try {
+    return await operation(core);
+  } finally {
+    keeper.release(printerId);
+  }
+}
 
 /**
  * Хук макросов.

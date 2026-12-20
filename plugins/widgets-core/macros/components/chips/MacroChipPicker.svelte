@@ -2,12 +2,14 @@
   import { usePluginApi } from '../../../../../plugin-sdk/src/svelte/index';
   import { useMacros } from '../../data/use-macros.svelte';
   import PickerSection from '../../../../shared/PickerAccordion.svelte';
+  import { macrosControls } from '../../actions';
 
   let { params = {} }: { params?: Record<string, string> } = $props();
 
   const api = usePluginApi();
   const i18n = api.i18n;
   const macros = useMacros(api);
+  const controls = macrosControls(api);
 
   let rootEl = $state<HTMLDivElement | null>(null);
   let editMode = $derived(params.edit === '1');
@@ -59,6 +61,15 @@
     return out;
   });
 
+  // A removed or already placed macro must stop being a selectable Action target.
+  $effect(() => { void groups; api.actions.invalidate(); });
+
+  /** Shared picker headings use the owning Macros view action. */
+  function bindSection(node: HTMLButtonElement, toggle: () => void): () => void {
+    const binding = controls.button(node, { id: 'macros-toggle-picker-section', run: toggle });
+    return () => binding.destroy();
+  }
+
   function pickMacro(name: string): void {
     const origin = rootEl;
     if (!origin) return;
@@ -78,9 +89,13 @@
   {:else}
     <div class="picker-accs">
       {#each groups as g (g.id)}
-        <PickerSection title={g.title} count={g.items.length}>
+        <PickerSection title={g.title} count={g.items.length} bindTrigger={bindSection}>
           {#each g.items as m (m.name)}
-            <button class="picker-item" class:hidden={m.hidden} onclick={() => pickMacro(m.name)}>
+            <button class="picker-item" class:hidden={m.hidden} use:controls.button={{
+              id: 'macros-pick-chip', params: { name: m.name },
+              enabled: context => macros.liveNames.includes(context.params.name ?? '') && !placedIds.includes(context.params.name ?? ''),
+              run: context => pickMacro(context.params.name ?? ''),
+            }}>
               <span class="picker-name">{m.label}</span>
               {#if m.label !== m.name}
                 <span class="picker-real">{m.name}</span>

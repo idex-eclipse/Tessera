@@ -1,8 +1,9 @@
 <script lang="ts">
   import { useI18n } from '../../../../../plugin-sdk/src/svelte/index';
 
-  import type { MacroParam } from '../../../../shared/macro-params';
+  import { macroParamIssue, type MacroParam } from '../../../../shared/macro-params';
   import { isRtl } from '../../../../shared/popover-align';
+  import { runUiAction, type UiActionBridge } from '../../../../shared/action-controls';
 
   let {
     name,
@@ -10,12 +11,15 @@
     anchor,
     onRun,
     onClose,
+    actionBridge,
   }: {
     name: string;
     params: MacroParam[];
     anchor: { left: number; right: number; top: number; bottom: number };
     onRun: (values: Record<string, string>) => void;
     onClose: () => void;
+    /** Keep this menu's submit, backdrop and local keys in its owner view. */
+    actionBridge?: UiActionBridge;
   } = $props();
 
   const i18n = useI18n();
@@ -41,35 +45,41 @@
   });
 
   function errorOf(p: MacroParam): string | null {
-    const t = (values[p.name] ?? '').trim();
-    if (!t) return p.required ? i18n.t('widgets.macros.paramsRequired') : null;
-    if (p.type === 'int' && !/^-?\d+$/.test(t)) return i18n.t('widgets.macros.paramsInt');
-    if (p.type === 'float' && !/^-?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(t))
-      return i18n.t('widgets.macros.paramsFloat');
+    const issue = macroParamIssue(p, values[p.name] ?? '');
+    if (issue === 'required') return i18n.t('widgets.macros.paramsRequired');
+    if (issue === 'int') return i18n.t('widgets.macros.paramsInt');
+    if (issue === 'float') return i18n.t('widgets.macros.paramsFloat');
     return null;
   }
 
   let invalid = $derived.by(() => params.some((p) => errorOf(p) !== null));
 
-  function submit(): void {
+  function submit(origin: Element): void {
     if (invalid) return;
-    onRun(values);
+    const selection = { ...values };
+    runUiAction(actionBridge, origin, 'params-submit', () => onRun(selection),
+      { name, values: JSON.stringify(selection) });
+  }
+
+  /** Escape and backdrop dismiss the same owner action. */
+  function close(origin: Element): void {
+    runUiAction(actionBridge, origin, 'params-close', onClose);
   }
 
   function onKey(e: KeyboardEvent): void {
     if (e.key === 'Escape') {
       e.stopPropagation();
-      onClose();
+      close(e.currentTarget as Element);
       return;
     }
     if (e.key === 'Enter') {
       e.preventDefault();
-      submit();
+      submit(e.currentTarget as Element);
     }
   }
 </script>
 
-<div class="mpm-backdrop" onclick={onClose} role="presentation"></div>
+<div class="mpm-backdrop" onclick={(e) => close(e.currentTarget)} role="presentation"></div>
 
 <div
   class="mpm"
@@ -105,7 +115,7 @@
     {#if hasRequired}
       <span class="mpm-req-note">{i18n.t('widgets.macros.paramsRequired')}</span>
     {/if}
-    <button class="mpm-run" disabled={invalid} onclick={submit}>
+    <button class="mpm-run" disabled={invalid} onclick={(e) => submit(e.currentTarget)}>
       {i18n.t('widgets.macros.paramsRun')}
     </button>
   </div>

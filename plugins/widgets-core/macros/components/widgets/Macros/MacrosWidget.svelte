@@ -1,19 +1,52 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
+  import type { ActionContext, ActionResult } from '../../../../../../plugin-sdk/src/types';
   import { ExtensionPoint, useWidget, useI18n } from '../../../../../../plugin-sdk/src/svelte/index';
   import Icon from '../../../../../shared/icons/Icon.svelte';
   import ConfirmDialog from '../../../../../shared/confirm-dialog.svelte';
   import ColorPickerMenu from '../../../../../shared/color-picker/ColorPickerMenu.svelte';
   import { useKlippyState } from '../../../../../shared/klippy-state/use-klippy-state.svelte.ts';
 
-  import { useMacros } from '../../../data/use-macros.svelte.ts';
+  import { useMacros, withMacrosCore, type MacrosCfg } from '../../../data/use-macros.svelte.ts';
   import MacroParamsMenu from '../../shared/MacroParamsMenu.svelte';
-  import { buildMacroScript } from '../../../../../shared/macro-params.ts';
   import { isRtl } from '../../../../../shared/popover-align';
+  import { createMacroColorCommitter, executeMacroRun, executeMacroSetting, invokeMacroSetting, invokeMacrosAction, macrosActionBridge, macrosControls } from '../../../actions';
 
   const api = useWidget();
   const i18n = useI18n();
   const store = useMacros(api);
   const klippy = useKlippyState(api);
+  const controls = macrosControls(api);
+  const colorBridge = macrosActionBridge(api, {
+    'editor-toggle-color-picker': 'macros-color-toggle',
+    'editor-close-color-picker': 'macros-color-close',
+    'editor-reset-color': 'macros-color-reset',
+    'editor-pick-preset': 'macros-color-preset',
+    'editor-pick-hex': 'macros-color-hex',
+  });
+  const paramsBridge = macrosActionBridge(api, {
+    'params-submit': 'macros-submit-params', 'params-close': 'macros-close-params',
+  });
+  const runDialogBridge = macrosActionBridge(api, {
+    'dialog-confirm': 'macros-run', 'dialog-cancel': 'macros-cancel-run-confirm',
+  });
+  const groupDialogBridge = macrosActionBridge(api, {
+    'dialog-confirm': 'macros-delete-group', 'dialog-cancel': 'macros-cancel-delete-confirm',
+  });
+  let rootEl = $state<HTMLDivElement | null>(null);
+  let popEl = $state<HTMLDivElement | null>(null);
+  const colorCommitter = createMacroColorCommitter(api, () => popEl, () => api.printer.id);
+
+  // Availability follows the current printer's live names, mode and Klippy state.
+  $effect(() => { void store.liveNames; void store.cfg; void store.editMode; void klippy.ready; api.actions.invalidate(); });
+
+  /** A macro invocation carries structured values, never an arbitrary G-code script. */
+  function runMacro(name: string, values: Record<string, string> = {}, validate = false): Promise<ActionResult> {
+    return invokeMacrosAction(api, rootEl, 'macros-run',
+      (context, signal) => executeMacroRun(api, context, signal),
+      { name, values: JSON.stringify(values), validate: String(validate) },
+      context => klippy.ready && store.liveNames.includes(context.params.name ?? '') && !store.editMode);
+  }
 
   // ---------------- tooltip ----------------
   let tip = $state<{ name: string; x: number; y: number } | null>(null);
@@ -29,51 +62,76 @@
   }
 
   // ---------------- confirm запуска / удаления группы ----------------
-  let confirmRun = $state<string | null>(null);
+  let confirmRun = $state<{ name: string; values: Record<string, string>; validate: boolean } | null>(null);
   let confirmGroup = $state<{ id: string; name: string } | null>(null);
 
   function clickMacro(e: MouseEvent, name: string): void {
     hideTip();
     if (store.editMode) {
-      openPop(e, name);
+      void invokeMacrosAction(api, e.currentTarget as Element, 'macros-open-editor', () => openPop(e, name));
       return;
     }
     const item = store.itemOf(name);
-    if (item.confirm) confirmRun = name;
-    else store.run(name);
+    if (item.confirm) {
+      void invokeMacrosAction(api, e.currentTarget as Element, 'macros-open-run-confirm', () => {
+        confirmRun = { name, values: {}, validate: false };
+      });
+    } else void runMacro(name);
   }
 
   // ---------------- Live DnD ----------------
   let dragPayload = $state<string | null>(null);
   let dragOverHidden = $state(false);
+  let dragPrinterId: string | null = null;
+  let dragSnapshot: MacrosCfg | null = null;
+
+  /** Capture the current core before native pointer movement changes its draft order. */
+  function beginDrag(payload: string): void {
+    dragPayload = payload;
+    dragPrinterId = api.printer.id;
+    dragSnapshot = JSON.parse(JSON.stringify(store.cfg)) as MacrosCfg;
+  }
 
   function dragStart(e: DragEvent, name: string): void {
-    dragPayload = name;
+    beginDrag(name);
     e.dataTransfer?.setData('text/plain', name);
     if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
   }
 
   function dragStartGroup(e: DragEvent, id: string): void {
-    dragPayload = 'grp:' + id;
+    beginDrag('grp:' + id);
     e.dataTransfer?.setData('text/plain', 'grp:' + id);
     if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
   }
 
-  /** Завершение перетаскивания: persist текущего порядка. */
-  function endDrag(): void {
-    if (dragPayload) store.commit();
+  /** Persist one completed drag, or restore its transient order if the Action cannot run. */
+  async function endDrag(hidden = false): Promise<void> {
+    if (!dragPayload) return;
+    const name = dragPayload;
+    const printerId = dragPrinterId;
+    const snapshot = dragSnapshot;
     dragPayload = null;
+    dragPrinterId = null;
+    dragSnapshot = null;
     dragOverHidden = false;
+    if (!printerId || !snapshot) return;
+    if (printerId !== api.printer.id) {
+      await withMacrosCore(api, printerId, core => core.restoreTransient(snapshot));
+      return;
+    }
+    const result = await invokeMacroSetting(api, rootEl,
+      hidden ? 'macros-hide-drop' : 'macros-commit-order', hidden ? { name } : {});
+    if (result !== 'done') await withMacrosCore(api, printerId, core => core.restoreTransient(snapshot));
   }
 
   function dropCommit(e: DragEvent): void {
     e.preventDefault();
-    endDrag();
+    void endDrag();
   }
 
   /** Макрос: половина кнопки = вставка перед/после. */
   function macroDragOver(e: DragEvent, name: string): void {
-    if (!store.editMode || !dragPayload || dragPayload.startsWith('grp:')) return;
+    if (!store.editMode || !dragPayload || dragPrinterId !== api.printer.id || dragPayload.startsWith('grp:')) return;
     e.preventDefault();
     e.stopPropagation();
     if (dragPayload === name) return;
@@ -92,7 +150,7 @@
    * - макрос: всегда в конец тела группы (для точного позиционирования наводим на конкретный макрос).
    */
   function groupDragOver(e: DragEvent, groupId: string): void {
-    if (!store.editMode || !dragPayload) return;
+    if (!store.editMode || !dragPayload || dragPrinterId !== api.printer.id) return;
     e.preventDefault();
     if (dragPayload.startsWith('grp:')) {
       const id = dragPayload.slice(4);
@@ -109,35 +167,60 @@
   }
 
   function ungroupedDragOver(e: DragEvent): void {
-    if (!store.editMode || !dragPayload || dragPayload.startsWith('grp:')) return;
+    if (!store.editMode || !dragPayload || dragPrinterId !== api.printer.id || dragPayload.startsWith('grp:')) return;
     e.preventDefault();
     store.placeMacroTransient(dragPayload, '', store.cfg.ungrouped.length);
   }
 
   function hiddenDragOver(e: DragEvent): void {
-    if (!store.editMode || !dragPayload || dragPayload.startsWith('grp:')) return;
+    if (!store.editMode || !dragPayload || dragPrinterId !== api.printer.id || dragPayload.startsWith('grp:')) return;
     e.preventDefault();
     dragOverHidden = true;
   }
 
   function hiddenDrop(e: DragEvent): void {
     e.preventDefault();
-    if (dragPayload && !dragPayload.startsWith('grp:')) {
-      store.setHidden(dragPayload, true);
-    }
-    endDrag();
+    void endDrag(!!dragPayload && !dragPayload.startsWith('grp:'));
   }
 
+  /** A tab switch must not leave the old printer's transient drag in its warm core. */
+  function abandonDrag(): void {
+    const printerId = dragPrinterId;
+    const snapshot = dragSnapshot;
+    dragPayload = null;
+    dragPrinterId = null;
+    dragSnapshot = null;
+    dragOverHidden = false;
+    if (printerId && snapshot) void withMacrosCore(api, printerId, core => core.restoreTransient(snapshot));
+  }
+
+  const offPrinter = api.onPrinterChange(() => {
+    abandonDrag();
+    pop = null;
+    confirmRun = null;
+    confirmGroup = null;
+    paramsMenu = null;
+    tip = null;
+  });
+  onDestroy(() => { offPrinter(); abandonDrag(); colorCommitter.dispose(); });
+
+  $effect(() => {
+    // A pending run cannot be confirmed after Klippy leaves the ready state.
+    if (!klippy.ready) {
+      confirmRun = null;
+      paramsMenu = null;
+    }
+  });
+
   // ---------------- popover с flip ----------------
-  let pop = $state<{ name: string; ax: number; ar: number; aTop: number; aBottom: number } | null>(null);
-  let popEl = $state<HTMLDivElement | null>(null);
+  let pop = $state<{ name: string; printerId: string; ax: number; ar: number; aTop: number; aBottom: number } | null>(null);
   let popPos = $state({ x: -9999, y: -9999 });
   let popItem = $derived(pop ? store.itemOf(pop.name) : null);
 
   function openPop(e: MouseEvent, name: string): void {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
     popPos = { x: -9999, y: -9999 };
-    pop = { name, ax: r.left, ar: r.right, aTop: r.top, aBottom: r.bottom };
+    pop = { name, printerId: api.printer.id, ax: r.left, ar: r.right, aTop: r.top, aBottom: r.bottom };
   }
 
   $effect(() => {
@@ -167,16 +250,45 @@
 
   function openParams(e: MouseEvent, name: string): void {
     e.stopPropagation();
-    hideTip();
-    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    paramsMenu = { name, anchor: { left: r.left, right: r.right, top: r.top, bottom: r.bottom } };
+    void invokeMacrosAction(api, e.currentTarget as Element, 'macros-open-params', () => {
+      hideTip();
+      const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+      paramsMenu = { name, anchor: { left: r.left, right: r.right, top: r.top, bottom: r.bottom } };
+    }, { name }, context => klippy.ready && store.liveNames.includes(context.params.name ?? ''));
   }
 
-  function runWithParams(vals: Record<string, string>): void {
+  async function runWithParams(vals: Record<string, string>): Promise<void> {
     if (!paramsMenu) return;
-    const params = store.paramsByMacro[paramsMenu.name] ?? [];
-    store.run(buildMacroScript(paramsMenu.name, params, vals));
-    paramsMenu = null;
+    const name = paramsMenu.name;
+    if (store.itemOf(name).confirm) {
+      await invokeMacrosAction(api, rootEl, 'macros-open-run-confirm', () => {
+        confirmRun = { name, values: { ...vals }, validate: true };
+        paramsMenu = null;
+      });
+      return;
+    }
+    if (await runMacro(name, vals, true) === 'done') paramsMenu = null;
+  }
+
+  /** Confirm using the dialog Action's printer and only close after Moonraker accepts. */
+  async function confirmMacroRun(context?: ActionContext | null, signal?: AbortSignal | null): Promise<void> {
+    const pending = confirmRun;
+    if (!pending || !context || !signal || !klippy.ready) return;
+    await executeMacroRun(api, {
+      ...context, params: { ...context.params, name: pending.name,
+        values: JSON.stringify(pending.values), validate: String(pending.validate) },
+    }, signal);
+    if (!signal.aborted) confirmRun = null;
+  }
+
+  /** A group deletion uses the captured printer even if settings sync finishes later. */
+  async function confirmGroupDelete(context?: ActionContext | null, signal?: AbortSignal | null): Promise<void> {
+    const pending = confirmGroup;
+    if (!pending || !context || !signal) return;
+    await executeMacroSetting(api, {
+      ...context, params: { ...context.params, groupId: pending.id },
+    }, signal, 'macros-delete-group');
+    if (!signal.aborted) confirmGroup = null;
   }
 </script>
 
@@ -196,7 +308,7 @@
       title={!store.editMode && !klippy.ready ? i18n.t('common.klipperNotReady') : undefined}
       onclick={(e) => clickMacro(e, name)}
       ondragstart={(e) => dragStart(e, name)}
-      ondragend={endDrag}
+      ondragend={() => { void endDrag(); }}
       ondragover={(e) => macroDragOver(e, name)}
       ondrop={dropCommit}
       onmouseenter={(e) => showTip(e, name)}
@@ -223,7 +335,7 @@
     {#if store.liveNames.length === 0}
       <p class="empty">{i18n.t('widgets.macros.empty')}</p>
     {:else}
-      <div class="macros">
+      <div class="macros" bind:this={rootEl}>
         {#each store.viewGroups() as g (g.id)}
           <section class="grp" ondragover={(e) => groupDragOver(e, g.id)} ondrop={dropCommit}>
             {#if store.editMode}
@@ -233,26 +345,36 @@
                   draggable="true"
                   title={i18n.t('widgets.macros.dragGroup')}
                   ondragstart={(e) => dragStartGroup(e, g.id)}
-                  ondragend={endDrag}
+                  ondragend={() => { void endDrag(); }}
                 >
                   <Icon name="grip" size={14} />
                 </span>
                 <input
                   class="grp-input"
                   value={g.name}
-                  onchange={(e) => store.renameGroup(g.id, e.currentTarget.value)}
+                  onchange={async (e) => {
+                    const input = e.currentTarget;
+                    const result = await invokeMacroSetting(api, input, 'macros-rename-group',
+                      { groupId: g.id, value: input.value });
+                    if (result !== 'done' && input.isConnected) input.value = g.name;
+                  }}
                 />
                 <button
                   class="grp-del"
                   title={i18n.t('widgets.macros.deleteGroup')}
-                  onclick={() => (confirmGroup = { id: g.id, name: g.name })}
+                  onclick={(e) => { void invokeMacrosAction(api, e.currentTarget, 'macros-open-delete-confirm', () => {
+                    confirmGroup = { id: g.id, name: g.name };
+                  }, { groupId: g.id }); }}
                 >
                   <Icon name="x" size={14} />
                 </button>
               </header>
             {:else}
               <header class="grp-head">
-                <button class="grp-toggle" onclick={() => store.toggleCollapsed(g.id)}>
+                <button class="grp-toggle" use:controls.button={{
+                  id: 'macros-toggle-group', params: { groupId: g.id },
+                  run: (context, signal) => executeMacroSetting(api, context, signal, 'macros-toggle-group'),
+                }}>
                   <span class="chev" class:open={!g.collapsed}>
                     <Icon name="chevron-down" size={14} />
                   </span>
@@ -273,7 +395,10 @@
         {/each}
 
         {#if store.editMode}
-          <button class="add-group" onclick={() => store.addGroup(i18n.t('widgets.macros.newGroup'))}>
+          <button class="add-group" use:controls.button={{
+            id: 'macros-add-group', params: { value: i18n.t('widgets.macros.newGroup') },
+            run: (context, signal) => executeMacroSetting(api, context, signal, 'macros-add-group'),
+          }}>
             <Icon name="plus" size={14} />
             {i18n.t('widgets.macros.addGroup')}
           </button>
@@ -282,7 +407,10 @@
         <!-- Без группы -->
         <section class="grp" ondragover={ungroupedDragOver} ondrop={dropCommit}>
           <header class="grp-head">
-            <button class="grp-toggle" onclick={() => store.toggleUngrouped()}>
+            <button class="grp-toggle" use:controls.button={{
+              id: 'macros-toggle-ungrouped',
+              run: (context, signal) => executeMacroSetting(api, context, signal, 'macros-toggle-ungrouped'),
+            }}>
               <span class="chev" class:open={store.editMode || !store.cfg.ui.ungroupedCollapsed}>
                 <Icon name="chevron-down" size={14} />
               </span>
@@ -335,7 +463,7 @@
 {#if pop && popItem}
   <!-- Captured at render time: handlers fire later, when `pop` may already be null (popover closed). -->
   {@const popName = pop.name}
-  <div class="pop-backdrop" onclick={() => (pop = null)} role="presentation"></div>
+  <div class="pop-backdrop" onclick={(e) => { void invokeMacrosAction(api, e.currentTarget, 'macros-close-editor', () => { pop = null; }); }} role="presentation"></div>
   <div
     class="pop"
     bind:this={popEl}
@@ -348,7 +476,12 @@
         type="text"
         value={popItem.alias ?? ''}
         placeholder={popName}
-        onchange={(e) => store.setAlias(popName, e.currentTarget.value)}
+        onchange={async (e) => {
+          const input = e.currentTarget;
+          const result = await invokeMacroSetting(api, input, 'macros-set-alias',
+            { name: popName, value: input.value });
+          if (result !== 'done' && input.isConnected) input.value = popItem?.alias ?? '';
+        }}
       />
     </label>
 
@@ -357,7 +490,11 @@
       <ColorPickerMenu
         value={popItem.color ?? null}
         i18n={i18n}
-        onPick={(hex) => store.setColor(popName, hex)}
+        actionBridge={colorBridge}
+        onPick={(hex) => {
+          if (pop?.name !== popName || pop.printerId !== api.printer.id) return;
+          colorCommitter.commit(popName, hex ?? '');
+        }}
       />
     </div>
 
@@ -365,7 +502,11 @@
       <input
         type="checkbox"
         checked={store.isHidden(popName)}
-        onchange={(e) => store.setHidden(popName, e.currentTarget.checked)}
+        use:controls.change={{
+          id: 'macros-set-hidden', params: { name: popName },
+          enabled: context => store.liveNames.includes(context.params.name ?? ''),
+          run: (context, signal) => executeMacroSetting(api, context, signal, 'macros-set-hidden'),
+        }}
       />
       {i18n.t('widgets.macros.hide')}
     </label>
@@ -374,7 +515,11 @@
       <input
         type="checkbox"
         checked={popItem.confirm === true}
-        onchange={(e) => store.setConfirm(popName, e.currentTarget.checked)}
+        use:controls.change={{
+          id: 'macros-set-confirm', params: { name: popName },
+          enabled: context => store.liveNames.includes(context.params.name ?? ''),
+          run: (context, signal) => executeMacroSetting(api, context, signal, 'macros-set-confirm'),
+        }}
       />
       {i18n.t('widgets.macros.confirm')}
     </label>
@@ -383,7 +528,12 @@
       <span>{i18n.t('widgets.macros.group')}</span>
       <select
         value={store.groupOf(popName)}
-        onchange={(e) => store.moveMacro(popName, e.currentTarget.value)}
+        onchange={async (e) => {
+          const select = e.currentTarget;
+          const result = await invokeMacroSetting(api, select, 'macros-move',
+            { name: popName, groupId: select.value });
+          if (result !== 'done' && select.isConnected) select.value = store.groupOf(popName);
+        }}
       >
         <option value="">{i18n.t('widgets.macros.ungrouped')}</option>
         {#each store.cfg.groups as g (g.id)}
@@ -397,12 +547,12 @@
 <ConfirmDialog
   open={confirmRun !== null}
   title={i18n.t('widgets.macros.confirmTitle')}
-  message={i18n.t('widgets.macros.confirmRun', { name: confirmRun ?? '' })}
+  message={i18n.t('widgets.macros.confirmRun', { name: confirmRun?.name ?? '' })}
   confirmLabel={i18n.t('widgets.macros.run')}
   danger={false}
-  onConfirm={() => {
-    if (confirmRun) store.run(confirmRun);
-  }}
+  closeOnConfirm={false}
+  actionBridge={runDialogBridge}
+  onConfirm={confirmMacroRun}
   onClose={() => (confirmRun = null)}
 />
 
@@ -412,9 +562,9 @@
   message={i18n.t('widgets.macros.confirmDeleteGroup', { name: confirmGroup?.name ?? '' })}
   confirmLabel={i18n.t('widgets.macros.deleteGroup')}
   danger={true}
-  onConfirm={() => {
-    if (confirmGroup) store.deleteGroup(confirmGroup.id);
-  }}
+  closeOnConfirm={false}
+  actionBridge={groupDialogBridge}
+  onConfirm={confirmGroupDelete}
   onClose={() => (confirmGroup = null)}
 />
 
@@ -425,6 +575,7 @@
     anchor={paramsMenu.anchor}
     onRun={runWithParams}
     onClose={() => (paramsMenu = null)}
+    actionBridge={paramsBridge}
   />
 {/if}
 

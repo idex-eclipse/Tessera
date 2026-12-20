@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import { ExtensionPoint, useWidget, useI18n } from '../../../../../../plugin-sdk/src/svelte/index';
   import Icon from '../../../../../shared/icons/Icon.svelte';
   import HeaderHelp from '../../../../../shared/header-help/HeaderHelp.svelte';
@@ -6,10 +7,15 @@
 
   import { useMacros } from '../../../data/use-macros.svelte.ts';
   import { isRtl } from '../../../../../shared/popover-align';
+  import { executeMacroSetting, invokeMacrosAction, macrosActionBridge, macrosControls } from '../../../actions';
 
   const api = useWidget();
   const i18n = useI18n();
   const store = useMacros(api);
+  const controls = macrosControls(api);
+  const helpBridge = macrosActionBridge(api, {
+    'help-open': 'macros-help-open', 'help-close': 'macros-help-close',
+  });
 
   let menuOpen = $state(false);
   let btnEl = $state<HTMLButtonElement | null>(null);
@@ -28,16 +34,24 @@
 
   function onKey(e: KeyboardEvent): void {
     if (e.key === 'Escape') {
-      menuOpen = false;
-      store.setEditMode(false);
+      void invokeMacrosAction(api, btnEl, 'macros-escape-header', () => {
+        menuOpen = false;
+        store.setEditMode(false);
+      });
     }
   }
+
+  // The host refreshes mounted availability when settings or edit mode changes.
+  $effect(() => { void store.editMode; void store.cfg.ui.tooltips; api.actions.invalidate(); });
 
   $effect(() => {
     if (!menuOpen) return;
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   });
+
+  const offPrinter = api.onPrinterChange(() => { menuOpen = false; });
+  onDestroy(offPrinter);
 </script>
 
 <!-- header-macros (replacement): the header bar; its menu below opens only from the original. Replace it together with widget-macros: the buttons drive the original body -->
@@ -52,7 +66,7 @@
         title={store.editMode
           ? i18n.t('widgets.macros.exitEdit')
           : i18n.t('widgets.macros.edit')}
-        onclick={() => store.setEditMode(!store.editMode)}
+        use:controls.button={{ id: 'macros-toggle-edit', run: () => store.setEditMode(!store.editMode) }}
       >
         <Icon name="edit" size={15} />
       </button>
@@ -62,12 +76,12 @@
         class:active={menuOpen}
         bind:this={btnEl}
         title={i18n.t('widgets.macros.settings')}
-        onclick={toggleMenu}
+        onclick={() => { void invokeMacrosAction(api, btnEl, 'macros-toggle-settings', toggleMenu); }}
       >
         <Icon name="settings" size={15} />
       </button>
 
-      <HeaderHelp title={i18n.t('widgets.macros.help.Title')}>
+      <HeaderHelp title={i18n.t('widgets.macros.help.Title')} actionBridge={helpBridge}>
         <h4>{i18n.t('widgets.macros.help.EditModeTitle')}</h4>
         <p>{i18n.t('widgets.macros.help.EditModeText')}</p>
 
@@ -85,7 +99,7 @@
 </ExtensionPoint>
 
 {#if menuOpen}
-  <div class="menu-backdrop" onclick={() => (menuOpen = false)} role="presentation"></div>
+  <div class="menu-backdrop" onclick={(e) => { void invokeMacrosAction(api, e.currentTarget, 'macros-close-settings', () => { menuOpen = false; }); }} role="presentation"></div>
   <div
     class="menu"
     style:top="{pos.top}px"
@@ -95,7 +109,10 @@
     <button
       class="menu-item"
       class:checked={store.cfg.ui.tooltips}
-      onclick={() => store.setTooltips(!store.cfg.ui.tooltips)}
+      use:controls.button={{
+        id: 'macros-set-tooltips', params: { value: String(!store.cfg.ui.tooltips) },
+        run: (context, signal) => executeMacroSetting(api, context, signal, 'macros-set-tooltips'),
+      }}
     >
       <span class="check">{store.cfg.ui.tooltips ? '✓' : ''}</span>
       {i18n.t('widgets.macros.tooltips')}

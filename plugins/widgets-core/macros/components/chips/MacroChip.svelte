@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
+  import type { ActionContext, ActionResult } from '../../../../../plugin-sdk/src/types';
   import { usePluginApi } from '../../../../../plugin-sdk/src/svelte/index';
   import { useMacros } from '../../data/use-macros.svelte';
   import { useKlippyState } from '../../../../shared/klippy-state/use-klippy-state.svelte';
@@ -6,8 +8,8 @@
   import ConfirmDialog from '../../../../shared/confirm-dialog.svelte';
   import MacroParamsMenu from '../shared/MacroParamsMenu.svelte';
   import Icon from '../../../../shared/icons/Icon.svelte';
-  import { buildMacroScript } from '../../../../shared/macro-params';
   import { placeChipPopover } from '../../../../shared/popover-align';
+  import { executeMacroRun, invokeMacrosAction, macrosActionBridge } from '../../actions';
 
   let { params = {} }: { params?: Record<string, string> } = $props();
 
@@ -15,6 +17,12 @@
   const i18n = api.i18n;
   const macros = useMacros(api);
   const klippy = useKlippyState(api);
+  const paramsBridge = macrosActionBridge(api, {
+    'params-submit': 'macros-submit-params', 'params-close': 'macros-close-params',
+  });
+  const runDialogBridge = macrosActionBridge(api, {
+    'dialog-confirm': 'macros-run', 'dialog-cancel': 'macros-cancel-run-confirm',
+  });
 
   let macroName = $derived(params.chipId ?? '');
   let editMode = $derived(params.edit === '1');
@@ -49,6 +57,9 @@
   /** A known macro cannot run while Klippy is not ready for commands. */
   let disabled = $derived(editMode || missing || isPrinting || klippy.state !== 'ready');
 
+  // Chip availability changes with Klippy, print state and the live macro list.
+  $effect(() => { void disabled; void known; void hasParams; api.actions.invalidate(); });
+
   let chipEl = $state<HTMLDivElement | null>(null);
   let popoverOpen = $state(false);
   let popoverStyle = $state('');
@@ -72,19 +83,24 @@
 
   function closePopover(): void { popoverOpen = false; }
 
+  /** Pointer and local Enter/Space activate the chip through its mounted view. */
+  function activateChip(): void {
+    void invokeMacrosAction(api, chipEl, 'macros-open-chip', openChip, { name: macroName },
+      () => !disabled);
+  }
+
   $effect(() => {
-    // Discard every stage of a pending macro run when Klippy becomes unavailable.
-    if (klippy.state !== 'ready') {
-      popoverOpen = false;
-      paramsMenuOpen = false;
-      confirmOpen = false;
-      pendingValues = null;
-    }
+    // Discard pending input if this chip can no longer run on the current printer.
+    if (disabled) closePending();
   });
 
   $effect(() => {
     if (!popoverOpen) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') popoverOpen = false; };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      e.preventDefault();
+      void invokeMacrosAction(api, chipEl, 'macros-close-chip', closePopover);
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   });
@@ -92,32 +108,47 @@
   let confirmOpen = $state(false);
   let pendingValues: Record<string, string> | null = null;
 
-  function requestRun(values: Record<string, string>): void {
-    if (klippy.state !== 'ready') return;
+  async function requestRun(values: Record<string, string>): Promise<void> {
+    if (disabled) return;
     if (item.confirm) {
-      pendingValues = values;
-      confirmOpen = true;
+      await invokeMacrosAction(api, chipEl, 'macros-open-run-confirm', () => {
+        pendingValues = { ...values };
+        confirmOpen = true;
+        paramsMenuOpen = false;
+      }, { name: macroName }, () => !disabled);
       return;
     }
-    doRun(values);
+    await doRun(values);
   }
 
-  function doRun(values: Record<string, string> | null): void {
-    // A confirmation callback may race with the readiness transition.
-    if (klippy.state !== 'ready') return;
-    const v = values ?? pendingValues ?? {};
-    const script = hasParams ? buildMacroScript(macroName, macroParams, v) : macroName;
-    api
-      .moonrakerFor(api.printer.id)
-      .request('printer.gcode.script', { script })
-      .catch((e) => console.error('[macro-chip] run failed:', script, e));
+  /** Keep menus open when Moonraker or a guard rejects a run. */
+  async function doRun(values: Record<string, string>): Promise<ActionResult> {
+    const result = await invokeMacrosAction(api, chipEl, 'macros-run',
+      (context, signal) => executeMacroRun(api, context, signal),
+      { name: macroName, values: JSON.stringify(values), validate: String(hasParams) }, () => !disabled && known);
+    if (result === 'done') closePending();
+    return result;
+  }
+
+  function closePending(): void {
     pendingValues = null;
     confirmOpen = false;
     paramsMenuOpen = false;
     popoverOpen = false;
   }
 
-  function onConfirmRun(): void { doRun(pendingValues); }
+  /** Confirm on the dialog Action's printer and dismiss only after a successful request. */
+  async function onConfirmRun(context?: ActionContext | null, signal?: AbortSignal | null): Promise<void> {
+    if (!context || !signal || disabled || !known) return;
+    await executeMacroRun(api, {
+      ...context, params: { ...context.params, name: macroName,
+        values: JSON.stringify(pendingValues ?? {}), validate: String(hasParams) },
+    }, signal);
+    if (!signal.aborted) closePending();
+  }
+
+  const offPrinter = api.onPrinterChange(() => closePending());
+  onDestroy(offPrinter);
 </script>
 
 <div class="chip-root">
@@ -126,14 +157,14 @@
     class:missing
     class:interactive={!disabled}
     bind:this={chipEl}
-    onclick={openChip}
+    onclick={activateChip}
     role="button"
     aria-disabled={disabled}
     tabindex={disabled ? -1 : 0}
     onkeydown={(e) => {
       if ((e.key === 'Enter' || e.key === ' ') && !disabled) {
         e.preventDefault();
-        openChip();
+        activateChip();
       }
     }}
   >
@@ -158,7 +189,7 @@
   </div>
 
   {#if popoverOpen && known && !hasParams && klippy.state === 'ready'}
-    <div class="chip-popover-backdrop" onclick={closePopover} role="presentation"></div>
+    <div class="chip-popover-backdrop" onclick={(e) => { void invokeMacrosAction(api, e.currentTarget, 'macros-close-chip', closePopover); }} role="presentation"></div>
     <div class="chip-popover" style={popoverStyle}>
       <div class="pop-title">{macroName}</div>
       <button class="pop-btn primary" onclick={() => requestRun({})}>
@@ -173,10 +204,10 @@
       params={macroParams}
       anchor={paramsAnchor}
       onRun={(values) => {
-        paramsMenuOpen = false;
-        requestRun(values);
+        void requestRun(values);
       }}
       onClose={() => { paramsMenuOpen = false; }}
+      actionBridge={paramsBridge}
     />
   {/if}
 </div>
@@ -190,6 +221,8 @@
     danger={false}
     onConfirm={onConfirmRun}
     onClose={() => { confirmOpen = false; pendingValues = null; }}
+    closeOnConfirm={false}
+    actionBridge={runDialogBridge}
   />
 {/if}
 
