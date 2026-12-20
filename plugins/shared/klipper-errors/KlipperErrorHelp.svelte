@@ -2,6 +2,7 @@
   import { usePluginApi } from '../../../plugin-sdk/src/svelte/index';
 
   import HeaderHelp from '../header-help/HeaderHelp.svelte';
+  import type { UiActionBridge } from '../action-controls';
   import {
     getKlipperErrorHint,
     getKlipperErrorHintUi,
@@ -14,12 +15,15 @@
     hintId = null,
     compact = false,
     bindTrigger,
+    actionBridge,
   }: {
     message?: string;
     hintId?: KlipperErrorHintId | string | null;
     compact?: boolean;
     /** Optional owner-specific activation for this help button. */
     bindTrigger?: (node: HTMLButtonElement, toggle: () => void) => () => void;
+    /** Routes the help popover through the owning plugin's actions. */
+    actionBridge?: UiActionBridge;
   } = $props();
 
   const api = usePluginApi();
@@ -32,7 +36,7 @@
 
 {#if hint}
   <span class="klipper-error-help" class:compact>
-    <HeaderHelp title={ui.open} {compact} {bindTrigger}>
+    <HeaderHelp title={ui.open} {compact} {bindTrigger} {actionBridge}>
       <div class="hint" dir="auto">
         <div class="hint-title">{hint.title}</div>
         <code class="hint-signature" dir="ltr">{hint.signature}</code>

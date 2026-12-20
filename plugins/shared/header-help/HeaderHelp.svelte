@@ -1,12 +1,15 @@
 <script lang="ts">
   import Icon from '../icons/Icon.svelte';
   import { isRtl } from '../popover-align';
+  import { runUiAction, type UiActionBridge } from '../action-controls';
 
-  let { title, compact = false, bindTrigger, children }: {
+  let { title, compact = false, bindTrigger, actionBridge, children }: {
     title: string;
     compact?: boolean;
     /** Lets the owner route activation through its own command. */
     bindTrigger?: (node: HTMLButtonElement, toggle: () => void) => () => void;
+    /** An owner may route both opening and dismissal through its action registry. */
+    actionBridge?: UiActionBridge;
     children: import('svelte').Snippet;
   } = $props();
 
@@ -42,6 +45,11 @@
     open = !open;
   }
 
+  /** Keep backdrop and Escape on the same owner command as other help controls. */
+  function close(): void {
+    runUiAction(actionBridge, menuEl ?? btnEl, 'help-close', () => { open = false; });
+  }
+
   $effect(() => {
     if (!open || !menuEl) return;
     place();
@@ -59,7 +67,7 @@
   });
 
   function onKey(e: KeyboardEvent): void {
-    if (e.key === 'Escape') open = false;
+    if (e.key === 'Escape') close();
   }
 
   $effect(() => {
@@ -74,7 +82,7 @@
   class:active={open}
   class:compact
   bind:this={btnEl}
-  onclick={bindTrigger ? undefined : toggle}
+  onclick={bindTrigger ? undefined : (event) => runUiAction(actionBridge, event.currentTarget, 'help-open', toggle)}
   title={title}
   aria-label={title}
   aria-haspopup="dialog"
@@ -84,7 +92,7 @@
 </button>
 
 {#if open}
-  <div class="help-backdrop" onclick={() => (open = false)} role="presentation"></div>
+  <div class="help-backdrop" onclick={close} role="presentation"></div>
   <div
     class="help-menu"
     bind:this={menuEl}

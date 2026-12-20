@@ -10,6 +10,7 @@
     confirmLabel,
     cancelLabel,
     danger = false,
+    closeOnConfirm = true,
     onConfirm,
     onClose,
     actionBridge,
@@ -21,6 +22,8 @@
     /** Lets callers localize the shared dialog's dismissal action. */
     cancelLabel?: string;
     danger?: boolean;
+    /** Let a caller keep the dialog open until its own asynchronous operation succeeds. */
+    closeOnConfirm?: boolean;
     onConfirm: (context?: ActionContext | null, signal?: AbortSignal | null) => unknown;
     onClose: () => void;
     /** Optional owner route for confirmation and dismissal. */
@@ -32,10 +35,12 @@
 
   /** Confirm through the owner before the dialog disappears; printer work can continue after unmount. */
   function confirm(element: Element): void {
-    if (!actionBridge) { void onConfirm(); onClose(); return; }
+    if (!actionBridge) { void onConfirm(); if (closeOnConfirm) onClose(); return; }
     runUiAction(actionBridge, element, 'dialog-confirm', (context, signal) => {
-      onClose();
-      return Promise.resolve(onConfirm(context, signal)).then(() => {});
+      // Capture and start the selected operation before clearing the caller's dialog state.
+      const work = onConfirm(context, signal);
+      if (closeOnConfirm) onClose();
+      return Promise.resolve(work).then(() => {});
     }, {}, 'printer');
   }
 
