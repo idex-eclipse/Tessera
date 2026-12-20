@@ -365,7 +365,11 @@ interpret it. What items exist and how they look is up to the plugin.
   Remove it from the tab order and close any controls opened before Klippy lost readiness.
 - No item (a sensor disappeared) → draw the *missing* state: a dashed border and
   muted text.
-- A chip's actions are an ordinary `api.moonrakerFor(api.printer.id).request()`, so guards see them.
+- A chip's printer commands use `api.moonrakerFor(printerId).request()`, so guards see them. With Action API, take `printerId` from the invocation context.
+
+Core Widgets 4.0.0 routes the built-in Filament Sensors widget, chip and picker through
+plugin-owned actions. Sensor commands use the printer captured when the control was used;
+the chip's Enter, Space and Escape keys stay local to its popover.
 
 ### Picker (`pickerElement`)
 
@@ -757,6 +761,8 @@ must provide them itself.
 
 `@core/system` (all `version: 1`; a contribution gets only its own api):
 
+System 6.0.0 routes its built-in controls and unchanged shortcut bindings through Plugin API actions. Upload & Print uploads G-code without Moonraker autostart, then uses guarded `printer.print.start` for the originating printer when printing was selected. A denied start leaves the file uploaded. The 3MF inspector follows the same order. U and P still operate the active right panel; E-stop has no shortcut or confirmation. Contributed controls keep their own extension-point contract.
+
 | Point | kind | mode | Since | Where |
 |---|---|---|---|---|
 | `tabs` | tab | append | 4.0.0 | Machine page: extra tabs (deep link `?section=<extPluginId>/<id>`; no Alt+N hotkey) |
@@ -1106,13 +1112,66 @@ accordion sections of the widget.
 button is shown while the extension is enabled, even when no camera or external service is
 configured. The live camera is selected by default; the choice lasts for the current session
 per printer. A removed extension returns the widget to the live camera.
+
+Core Widgets 4.0.0 uses plugin-owned actions for the built-in Camera controls and the Fleet
+camera selector. The viewer's arrow and Escape keys stay local to the open viewer, while
+camera save and delete retain the printer selected when the action began.
+
+Core Widgets 4.0.0 also routes the built-in Jobs Queue widget and Fleet dialog through
+plugin-owned actions. Queue commands and returned status stay on the originating printer;
+the clear confirmation remains open if Moonraker rejects the request. Jobs Queue has no hotkeys.
+
+The built-in LEDs widget, header, chip, picker and Fleet panel use the same Action API.
+Committed color, power and template commands use the originating printer; local pixel
+selection and Escape stay with their mounted surface. Rapid color changes retain the
+latest committed value while a prior request is busy.
+
+The built-in Limits widget uses printer actions for its four committed values and reset
+buttons, including commits from a replacement `slider`. A section toggle uses a view action.
+Commands are available only after Klippy and configuration defaults are ready. They stay on
+the printer selected when invoked. While a field is busy, only its latest committed value is retained.
+The minimum cruise ratio falls back to Klipper's `0.5` default; square corner velocity
+can be set to zero. Limits has no hotkeys.
+
+The built-in Macros widget, header, chip and picker use actions for all committed changes.
+Macro runs and saved groups, item properties and ordering use the printer captured at
+invocation; menus, confirmation and picker controls use their mounted view. A failed
+macro request leaves its parameter menu or confirmation open. Drag movement is a local
+preview until one printer action saves the final order. The chip keeps its existing
+printing and paused availability rule; the widget still permits macros while printing.
+Enter, Space and Escape stay local to the relevant surface. Macros has no global hotkeys.
+
+The built-in Outputs widget, chip and picker use actions for commands and controls.
+Committed fan and pin values use the printer captured at invocation; slider drafts stay
+local. A failed preset keeps the chip popover open. Automatic fans remain read-only.
+Digital `output_pin` controls use 0/1; PWM pins use 0 through Klipper's configured
+`scale` (default 1). The last committed value per output is retained while a prior
+command is busy. Outputs has no global hotkeys.
+
+The built-in Temperature widget, header, sensor cards, chip, picker and Fleet panel
+use actions for their interactive controls. Target G-code, chart visibility,
+heater hold time and display settings use the printer captured at invocation;
+menus and picker choices belong to their mounted view. A temperature fan target
+uses Klipper's `SET_TEMPERATURE_FAN_TARGET TEMPERATURE_FAN=<name> TARGET=<value>`.
+The newest committed target for each sensor waits while an earlier printer action
+is busy; a widget drops pending targets on a printer switch, while a Fleet panel
+keeps its own printer. A failed target leaves the chip editor open. The chip's
+Enter, Space and Escape controls stay local; Temperature has no global hotkeys.
+
+The built-in Tools widget, header, Tuning chip and picker use plugin-owned actions.
+Motion, homing, extrusion and Force Move are single attempts: a busy Action never
+replays them. Settings and tuning requests stay with the printer captured at
+invocation; rapid tuning commits keep the newest value for each field. A failed
+tuning request leaves its editor open. Coordinate Enter and the chip's Enter,
+Space and Escape controls remain local to their mounted surfaces. Tools has no
+global hotkeys; its Fleet Position panel only displays the card printer's position.
+
 The built-in live player on the active printer reports one `error` notification
 when its selected camera stream fails. Retries are silent until a successful frame
 rearms the alert; a later failure reports again. Extension-provided players do not
 report their status through the built-in player.
 
-Not extensible on purpose: chips as a whole, fleet panels (the host gives them the printer id
-and the plugin settings are still bound to the active printer), the Macros groups and the
+Not extensible on purpose: chips as a whole, fleet panels (the host gives them the card printer ID), the Macros groups and the
 per-LED controls. A replacement of the widget body covers them.
 
 #### Point of the shared slider

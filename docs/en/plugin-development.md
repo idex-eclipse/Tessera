@@ -337,9 +337,10 @@ for the browser. All other tests run in `node`, where Svelte is compiled in serv
 are inert. Fixtures for a DOM test (small `.svelte` probes) live in `__tests__/helpers/`.
 
 `widgets-core` is a bundle: its root keeps `index.ts`, `manifest.ts`, one shared `i18n/` and
-`__tests__/` (and may keep an optional `notifications.ts`), and every folder inside
-(`temperature`, `tools`, `camera`, …) is laid out like a plugin of its own, with its own
-`manifest.ts` listing its contributions.
+`__tests__/`, plus `actions.ts` and `action-controls.ts` for shared Action registration
+(and may keep an optional `notifications.ts`). Every folder inside (`temperature`, `tools`,
+`camera`, …) is laid out like a plugin of its own, with its own `manifest.ts` listing its
+contributions and an optional `actions.ts` for its controls.
 
 When a built-in plugin or bundle publishes notifications, production calls to
 `api.notifications.push` belong in its root `notifications.ts`. That module owns the related

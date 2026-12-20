@@ -338,8 +338,10 @@ Svelte, собранным для браузера. Остальные тест�
 `__tests__/helpers/`.
 
 `widgets-core` — набор плиток: в его корне остаются `index.ts`, `manifest.ts`, общий `i18n/` и
-`__tests__/` (а также необязательный `notifications.ts`), а каждая папка внутри (`temperature`,
-`tools`, `camera`, …) устроена как отдельный плагин и имеет свой `manifest.ts` со списком вкладов.
+`__tests__/`, а также `actions.ts` и `action-controls.ts` для общей регистрации действий
+(и необязательный `notifications.ts`). Каждая папка внутри (`temperature`, `tools`, `camera`, …)
+устроена как отдельный плагин, имеет свой `manifest.ts` со списком вкладов и может содержать
+`actions.ts` для своих элементов управления.
 
 Если встроенный плагин или bundle публикует уведомления, production-вызовы
 `api.notifications.push` находятся в его корневом `notifications.ts`. Этот модуль владеет
