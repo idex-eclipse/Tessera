@@ -1,10 +1,11 @@
 <script lang="ts">
-  import { useI18n } from '../../../../../plugin-sdk/src/svelte/index';
+  import { useI18n, useWidget } from '../../../../../plugin-sdk/src/svelte/index';
   import Icon from '../../../../shared/icons/Icon.svelte';
 
   import type { WebcamItem } from '../../data/use-cameras.svelte.ts';
   import { cycleIndex } from '../../lib/camera-utils';
   import CameraStream from './CameraStream.svelte';
+  import { cameraControls, invokeCameraAction } from '../../actions';
 
   let {
     open,
@@ -21,6 +22,8 @@
   } = $props();
 
   const i18n = useI18n();
+  const api = useWidget();
+  const controls = cameraControls(api);
 
   let dialogEl = $state<HTMLElement | null>(null);
   let listEl = $state<HTMLElement | null>(null);
@@ -28,6 +31,9 @@
 
   let currentIdx = $derived(Math.max(0, cameras.findIndex((c) => c.name === activeName)));
   let current = $derived(cameras[currentIdx] ?? null);
+
+  // Modal commands are available only while their selected camera still exists.
+  $effect(() => { void open; void current?.name; void cameras.length; api.actions.invalidate(); });
 
   function go(delta: number): void {
     if (cameras.length < 2) return;
@@ -38,16 +44,17 @@
   function onKey(e: KeyboardEvent): void {
     if (!open || e.defaultPrevented || e.isComposing) return;
     if (e.key === 'Escape') {
-      onClose();
+      e.preventDefault();
+      void invokeCameraAction(api, dialogEl, 'camera-close-viewer', onClose);
       return;
     }
     if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      go(1);
+      void invokeCameraAction(api, dialogEl, 'camera-select', () => go(1));
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
-      go(-1);
+      void invokeCameraAction(api, dialogEl, 'camera-select', () => go(-1));
     }
   }
 
@@ -68,7 +75,7 @@
 <svelte:window onkeydown={onKey} />
 
 {#if open && current}
-  <div class="vw-backdrop" onclick={onClose} role="presentation"></div>
+  <div class="vw-backdrop" onclick={(event) => void invokeCameraAction(api, event.currentTarget, 'camera-close-viewer', onClose)} role="presentation"></div>
 
   <div
     class="vw"
@@ -85,7 +92,7 @@
           class:active={cam.name === current.name}
           role="option"
           aria-selected={cam.name === current.name}
-          onclick={() => onSelect(cam.name)}
+          use:controls.button={{ id: 'camera-select', enabled: () => open && cameras.some(item => item.name === cam.name), run: () => onSelect(cam.name) }}
         >
           <span class="vw-thumb">
             <CameraStream camera={cam} variant="thumb" />
@@ -101,7 +108,7 @@
         {#if fps != null}
           <span class="vw-fps">{Math.round(fps)} {i18n.t('widgets.camera.fpsUnit')}</span>
         {/if}
-        <button class="vw-btn" title={i18n.t('widgets.camera.close')} onclick={onClose}>
+        <button class="vw-btn" title={i18n.t('widgets.camera.close')} use:controls.button={{ id: 'camera-close-viewer', run: onClose }}>
           <Icon name="x" size={15} />
         </button>
       </div>

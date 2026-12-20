@@ -5,10 +5,12 @@
 
   import { useCameras } from '../../../data/use-cameras.svelte.ts';
   import type { ExtensionRef } from '../../../../../../plugin-sdk/src/types';
+  import { cameraControls, invokeCameraAction } from '../../../actions';
 
   const api = useWidget();
   const i18n = useI18n();
   const store = useCameras(api);
+  const controls = cameraControls(api);
 
   // Extension changes can add or remove tabs while this header remains mounted.
   let extensionVersion = $state(0);
@@ -27,6 +29,9 @@
   let btnEl = $state<HTMLButtonElement | null>(null);
   let pos = $state<{ top: number; left?: number; right?: number }>({ top: 0, right: 0 });
 
+  // The header can outlive a menu or an extension tab; publish their current availability.
+  $effect(() => { void menuOpen; void store.active; void store.activeTab; void extensionTabs; api.actions.invalidate(); });
+
   function toggleMenu(): void {
     if (!menuOpen && btnEl) {
       const r = btnEl.getBoundingClientRect();
@@ -39,7 +44,10 @@
   }
 
   function onKey(e: KeyboardEvent): void {
-    if (e.key === 'Escape') menuOpen = false;
+    if (e.key === 'Escape' && menuOpen && !e.defaultPrevented) {
+      e.preventDefault();
+      void invokeCameraAction(api, btnEl, 'camera-close-menu', () => { menuOpen = false; });
+    }
   }
 
   $effect(() => {
@@ -56,12 +64,14 @@
       {#if extensionTabs.length > 0}
         <div class="tabs" role="tablist" aria-label={i18n.t('widgets.camera.views')}>
           <button class="tab" class:active={store.activeTab === 'live'} role="tab"
-            aria-selected={store.activeTab === 'live'} onclick={() => store.setActiveTab('live')}>
+            aria-selected={store.activeTab === 'live'}
+            use:controls.button={{ id: 'camera-select-tab', run: () => store.setActiveTab('live') }}>
             {i18n.t('widgets.camera.live')}
           </button>
           {#each extensionTabs as tab (tab.ref)}
             <button class="tab" class:active={store.activeTab === tab.ref} role="tab"
-              aria-selected={store.activeTab === tab.ref} onclick={() => store.setActiveTab(tab.ref)}>
+              aria-selected={store.activeTab === tab.ref}
+              use:controls.button={{ id: 'camera-select-tab', run: () => store.setActiveTab(tab.ref) }}>
               {tab.title}
             </button>
           {/each}
@@ -71,7 +81,7 @@
         class="hdr-btn"
         class:active={menuOpen}
         bind:this={btnEl}
-        onclick={toggleMenu}
+        use:controls.button={{ id: 'camera-toggle-menu', run: toggleMenu }}
         title={i18n.t('widgets.camera.settings')}
       >
         <Icon name="settings" size={15} />
@@ -81,22 +91,22 @@
 </ExtensionPoint>
 
 {#if menuOpen}
-  <div class="menu-backdrop" onclick={() => (menuOpen = false)} role="presentation"></div>
+  <div class="menu-backdrop" onclick={(event) => void invokeCameraAction(api, event.currentTarget, 'camera-close-menu', () => { menuOpen = false; })} role="presentation"></div>
   <div
     class="menu"
     style:top="{pos.top}px"
     style:left={pos.left !== undefined ? `${pos.left}px` : undefined}
     style:right={pos.right !== undefined ? `${pos.right}px` : undefined}
   >
-    <button class="menu-item" onclick={() => { store.openAdd(); menuOpen = false; }}>
+    <button class="menu-item" use:controls.button={{ id: 'camera-open-add', run: () => { store.openAdd(); menuOpen = false; } }}>
       {i18n.t('widgets.camera.add')}
     </button>
     {#if store.active}
       {#if store.active.source !== 'config'}
-        <button class="menu-item" onclick={() => { store.openEdit(store.active!); menuOpen = false; }}>
+        <button class="menu-item" use:controls.button={{ id: 'camera-open-edit', enabled: () => Boolean(store.active && store.active.source !== 'config'), run: () => { if (store.active) store.openEdit(store.active); menuOpen = false; } }}>
           {i18n.t('widgets.camera.edit')}
         </button>
-        <button class="menu-item danger" onclick={() => { store.askDelete(store.active!); menuOpen = false; }}>
+        <button class="menu-item danger" use:controls.button={{ id: 'camera-ask-delete', enabled: () => Boolean(store.active && store.active.source !== 'config'), run: () => { if (store.active) store.askDelete(store.active); menuOpen = false; } }}>
           {i18n.t('widgets.camera.delete')}
         </button>
       {/if}

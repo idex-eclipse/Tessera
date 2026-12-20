@@ -14,16 +14,22 @@
   import { clearWidgetCameraObserver, reportWidgetCameraStatus } from '../../../../notifications.ts';
   import type { WebcamItem } from '../../../data/use-cameras.svelte.ts';
   import { swipeDirection } from '../../../lib/camera-utils';
+  import { cameraActionBridge, cameraControls, invokeCameraAction } from '../../../actions';
 
   const api = useWidget();
   const i18n = useI18n();
   const store = useCameras(api);
+  const controls = cameraControls(api);
+  const actionBridge = cameraActionBridge(api);
 
   let viewerOpen = $state(false);
   let picEl = $state<HTMLElement | null>(null);
   let fps = $state<number | null>(null);
   const streamObserver = Symbol('camera-widget-stream');
   let observedCameraKey: string | null = null;
+
+  // The card's controls depend on the selected camera and the active extension tab.
+  $effect(() => { void store.active; void store.enabled.length; void store.activeTab; api.actions.invalidate(); });
 
   // Camera selection and extension tabs can replace the player without a recovery
   // event; release that renderer's observation when its stream disappears.
@@ -89,21 +95,21 @@
     const dir = swipeDirection(e.clientX - g.x, e.clientY - g.y, performance.now() - g.t, isRtl());
     if (!dir) return;
     swiped = true;
-    store.step(dir === 'next' ? 1 : -1);
+    void invokeCameraAction(api, e.currentTarget as Element, dir === 'next' ? 'camera-next' : 'camera-prev', () => store.step(dir === 'next' ? 1 : -1));
   }
 
-  function onPicClick(): void {
+  function onPicClick(e: MouseEvent): void {
     if (swiped) {
       swiped = false;
       return;
     }
-    viewerOpen = true;
+    void invokeCameraAction(api, e.currentTarget as Element, 'camera-open-viewer', () => { viewerOpen = true; });
   }
 
   function onPicKey(e: KeyboardEvent): void {
     if (e.key !== 'Enter' && e.key !== ' ') return;
     e.preventDefault();
-    viewerOpen = true;
+    void invokeCameraAction(api, e.currentTarget as Element, 'camera-open-viewer', () => { viewerOpen = true; });
   }
 
   // What a contribution needs to draw the stream instead of ours (params are strings by contract).
@@ -133,7 +139,7 @@
       {#if !store.active}
         <div class="no-cam">
           <p>{i18n.t('widgets.camera.noCameras')}</p>
-          <button class="btn" onclick={() => store.openAdd()}>
+          <button class="btn" use:controls.button={{ id: 'camera-open-add', run: () => store.openAdd() }}>
             {i18n.t('widgets.camera.add')}
           </button>
         </div>
@@ -144,7 +150,7 @@
               class="nav"
               title={i18n.t('widgets.camera.prevCamera')}
               aria-label={i18n.t('widgets.camera.prevCamera')}
-              onclick={() => store.step(-1)}
+              use:controls.button={{ id: 'camera-prev', enabled: () => store.enabled.length > 1, run: () => store.step(-1) }}
             >
               <span class="nav-icon"><Icon name="chevron-left" size={18} /></span>
             </button>
@@ -185,7 +191,7 @@
               class="nav"
               title={i18n.t('widgets.camera.nextCamera')}
               aria-label={i18n.t('widgets.camera.nextCamera')}
-              onclick={() => store.step(1)}
+              use:controls.button={{ id: 'camera-next', enabled: () => store.enabled.length > 1, run: () => store.step(1) }}
             >
               <span class="nav-icon"><Icon name="chevron-right" size={18} /></span>
             </button>
@@ -227,8 +233,10 @@
   message={i18n.t('widgets.camera.confirmDelete', { name: store.toDelete?.name ?? '' })}
   confirmLabel={i18n.t('widgets.camera.delete')}
   danger={true}
-  onConfirm={() => {
-    if (store.toDelete) void store.deleteCamera(store.toDelete);
+  {actionBridge}
+  closeOnConfirm={false}
+  onConfirm={(context, signal) => {
+    if (store.toDelete) return store.deleteCamera(store.toDelete, context?.printerId ?? undefined, signal ?? undefined);
   }}
   onClose={store.closeDelete}
 />

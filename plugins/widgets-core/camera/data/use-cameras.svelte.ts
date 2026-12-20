@@ -133,12 +133,20 @@ function createCamerasCore(api: PluginApi, printerId: string) {
     if (next) setActive(next.name);
   }
 
-  // CRUD belongs to the active-printer CameraPage. Fleet panels do not open these dialogs,
-  // so writes use the active ID rather than the fleet core's printerId.
-  async function saveCamera(item: WebcamItem, isNew: boolean): Promise<void> {
+  /** Save a dialog draft on this core's printer even if the active tab changes.
+   * @param item The captured camera draft.
+   * @param isNew Whether Moonraker should create a camera.
+   * @param targetId The printer captured by the Action.
+   * @param signal The Action cancellation signal.
+   * @returns When the request and its list refresh have completed.
+   */
+  async function saveCamera(item: WebcamItem, isNew: boolean, targetId = printerId, signal?: AbortSignal): Promise<void> {
+    if (targetId !== printerId || signal?.aborted) return;
+    const openingDialog = dialog;
+    const requestGeneration = generation;
     let h: MoonrakerProxyHandle;
     try {
-      h = api.moonrakerFor(api.printer.id);
+      h = api.moonrakerFor(printerId);
     } catch {
       return;
     }
@@ -159,35 +167,34 @@ function createCamerasCore(api: PluginApi, printerId: string) {
     if (!isNew && item.uid) params.uid = item.uid;
 
     // при ошибке диалог остаётся открытым — введённые данные не теряем
-    const ok = await h
-      .request('server.webcams.post_item', params)
-      .then(() => true)
-      .catch((e) => {
-        console.error('[camera] save failed:', e);
-        return false;
-      });
-    if (!ok) return;
-    dialog = null;
-    await loadList(generation);
+    try { await h.request('server.webcams.post_item', params); }
+    catch (error) { console.error('[camera] save failed:', error); throw error; }
+    if (signal?.aborted || requestGeneration !== generation) return;
+    if (dialog === openingDialog) dialog = null;
+    await loadList(requestGeneration);
   }
 
-  async function deleteCamera(item: WebcamItem): Promise<void> {
+  /** Delete only the selected camera on this core's printer.
+   * @param item The selected camera.
+   * @param targetId The printer captured by the Action.
+   * @param signal The Action cancellation signal.
+   * @returns When the request and its list refresh have completed.
+   */
+  async function deleteCamera(item: WebcamItem, targetId = printerId, signal?: AbortSignal): Promise<void> {
+    if (targetId !== printerId || signal?.aborted) return;
+    const pendingDelete = toDelete;
+    const requestGeneration = generation;
     let h: MoonrakerProxyHandle;
     try {
-      h = api.moonrakerFor(api.printer.id);
+      h = api.moonrakerFor(printerId);
     } catch {
       return;
     }
-    const ok = await h
-      .request('server.webcams.delete_item', item.uid ? { uid: item.uid } : { name: item.name })
-      .then(() => true)
-      .catch((e) => {
-        console.error('[camera] delete failed:', e);
-        return false;
-      });
-    if (!ok) return;
-    toDelete = null;
-    await loadList(generation);
+    try { await h.request('server.webcams.delete_item', item.uid ? { uid: item.uid } : { name: item.name }); }
+    catch (error) { console.error('[camera] delete failed:', error); throw error; }
+    if (signal?.aborted || requestGeneration !== generation) return;
+    if (toDelete === pendingDelete) toDelete = null;
+    await loadList(requestGeneration);
   }
 
   const openAdd = () => (dialog = { mode: 'add' });

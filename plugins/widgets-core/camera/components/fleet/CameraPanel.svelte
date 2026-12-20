@@ -8,6 +8,7 @@
   import { useWidget, useI18n } from '../../../../../plugin-sdk/src/svelte/index';
 
   import CameraStream from '../shared/CameraStream.svelte';
+  import { cameraControls } from '../../actions';
 
   let {
     mpuApi,
@@ -22,6 +23,7 @@
   const ctxApi = useWidget();
   const api = mpuApi ?? ctxApi;
   const i18n = useI18n();
+  const controls = cameraControls(api);
 
   // Инъекция printerId: пробуем оба имени пропа, которыми хост может
   // прокинуть mpuParams через auto-wrap (контракт CE = свойство mpuParams,
@@ -41,6 +43,9 @@
   const fleetSource = Symbol('camera');
 
   let selected = $state<string | null>(null);
+
+  // Hidden Fleet cards cannot dispatch actions, but visible tabs track camera updates.
+  $effect(() => { void store.enabled.length; void selected; api.actions.invalidate(); });
 
   let current = $derived(
     store.enabled.find((c) => c.name === selected) ?? store.active,
@@ -117,7 +122,7 @@
           <button
             class="cam-tab"
             class:active={cam.name === resolvedCamera.name}
-            onclick={() => (selected = cam.name)}
+            use:controls.button={{ id: 'camera-fleet-select', enabled: () => store.enabled.some(item => item.name === cam.name), run: () => { selected = cam.name; } }}
           >
             {cam.name}
           </button>
