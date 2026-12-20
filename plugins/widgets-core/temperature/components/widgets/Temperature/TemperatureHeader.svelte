@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import { ExtensionPoint, useWidget, useI18n } from '../../../../../../plugin-sdk/src/svelte/index';
   import Icon from '../../../../../shared/icons/Icon.svelte';
   import HeaderHelp from '../../../../../shared/header-help/HeaderHelp.svelte';
@@ -6,10 +7,15 @@
   import { isRtl } from '../../../../../shared/popover-align';
 
   import { useTemperaturePrefs, type TempColumns, type TempViewMode } from '../../../data/use-temperature.svelte';
+  import { invokeTemperatureAction, temperatureActionBridge, temperatureControls } from '../../../actions';
 
   const api = useWidget();
   const i18n = useI18n();
   const prefs = useTemperaturePrefs(api);
+  const controls = temperatureControls(api);
+  const helpBridge = temperatureActionBridge(api, {
+    'help-open': 'temperature-help-open', 'help-close': 'temperature-help-close',
+  });
 
   let menuOpen = $state(false);
   let btnEl = $state<HTMLButtonElement | null>(null);
@@ -72,7 +78,10 @@
   });
 
   function onKey(e: KeyboardEvent): void {
-    if (e.key === 'Escape') menuOpen = false;
+    if (e.key === 'Escape' && !e.defaultPrevented) {
+      e.preventDefault();
+      void invokeTemperatureAction(api, btnEl, 'temperature-close-settings', () => { menuOpen = false; });
+    }
   }
 
   $effect(() => {
@@ -81,9 +90,8 @@
     return () => window.removeEventListener('keydown', onKey);
   });
 
-  function toggleColumn(key: keyof TempColumns): void {
-    prefs.setColumn(key, !prefs.columns[key]);
-  }
+  const offPrinter = api.onPrinterChange(() => { menuOpen = false; });
+  onDestroy(offPrinter);
 </script>
 
 <!-- header-temperature (replacement): the header bar; its menu below opens only from the original. Replace it together with widget-temperature: the buttons drive the original body -->
@@ -95,12 +103,13 @@
         class:active={menuOpen}
         bind:this={btnEl}
         title={i18n.t('widgets.temperature.settings')}
-        onclick={toggleMenu}
+        onclick={(event) => { void invokeTemperatureAction(api, event.currentTarget,
+          'temperature-toggle-settings', toggleMenu); }}
       >
         <Icon name="settings" size={15} />
       </button>
 
-      <HeaderHelp title={i18n.t('widgets.temperature.help.Title')}>
+      <HeaderHelp title={i18n.t('widgets.temperature.help.Title')} actionBridge={helpBridge}>
         <h4>{i18n.t('widgets.temperature.help.ChartTitle')}</h4>
         <p>{i18n.t('widgets.temperature.help.ChartText')}</p>
 
@@ -121,7 +130,8 @@
 </ExtensionPoint>
 
 {#if menuOpen}
-  <div class="menu-backdrop" onclick={() => (menuOpen = false)} role="presentation"></div>
+  <div class="menu-backdrop" onclick={(event) => { void invokeTemperatureAction(api, event.currentTarget,
+    'temperature-close-settings', () => { menuOpen = false; }); }} role="presentation"></div>
 
   <div
     class="menu"
@@ -138,7 +148,14 @@
         class:checked={prefs.viewMode === v.key}
         role="menuitemradio"
         aria-checked={prefs.viewMode === v.key}
-        onclick={() => prefs.setViewMode(v.key)}
+        use:controls.button={{
+          id: 'temperature-set-view', params: { mode: v.key },
+          run: context => {
+            if (!context.printerId) return;
+            const mode = context.params.mode;
+            if (mode === 'auto' || mode === 'table' || mode === 'cards') prefs.setViewMode(context.printerId, mode);
+          },
+        }}
       >
         <span class="check">{prefs.viewMode === v.key ? '●' : ''}</span>
         {i18n.t(v.label)}
@@ -154,7 +171,14 @@
         class:checked={prefs.columns[col.key]}
         role="menuitemcheckbox"
         aria-checked={prefs.columns[col.key]}
-        onclick={() => toggleColumn(col.key)}
+        use:controls.button={{
+          id: 'temperature-toggle-column', params: { column: col.key, value: String(!prefs.columns[col.key]) },
+          run: context => {
+            if (!context.printerId) return;
+            const key = context.params.column as keyof TempColumns;
+            if (key in prefs.columns) prefs.setColumn(context.printerId, key, context.params.value === 'true');
+          },
+        }}
       >
         <span class="check">{prefs.columns[col.key] ? '✓' : ''}</span>
         {i18n.t(col.label)}

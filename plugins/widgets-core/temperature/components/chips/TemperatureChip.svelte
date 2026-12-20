@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import { usePluginApi } from '../../../../../plugin-sdk/src/svelte/index';
   import { useTemperatureData, useTemperaturePrefs } from '../../data/use-temperature.svelte';
   import { parseHoldMinutes } from '../../lib/hold-timer';
@@ -7,6 +8,7 @@
   import TempKindIcon from '../shared/TempKindIcon.svelte';
   import { useKlippyState } from '../../../../shared/klippy-state/use-klippy-state.svelte';
   import KlippyNotReadyChip from '../../../../shared/klippy-state/KlippyNotReady.svelte';
+  import { createTemperatureTargetCommitter, invokeTemperatureAction } from '../../actions';
 
   let { params = {} }: { params?: Record<string, string> } = $props();
 
@@ -26,7 +28,6 @@
   let controlled = $derived(kind !== 'sensor');
   let temperature = $derived(sensor?.temperature);
   let target = $derived(sensor?.target);
-  let minTemp = $derived(sensor?.minTemp ?? null);
   let maxTemp = $derived(sensor?.maxTemp ?? null);
 
   let fanSpeed = $derived(kind === 'fan' ? (sensor?.speed ?? sensor?.power ?? 0) : 0);
@@ -43,7 +44,8 @@
   });
   let missing = $derived(temp.klippyState === 'ready' && !sensor);
   /** Only ready, present, controllable sensors expose the target editor. */
-  let disabled = $derived(editMode || !controlled || missing || !sensor || klippy.state !== 'ready');
+  let disabled = $derived(editMode || !controlled || missing || !sensor ||
+    klippy.state !== 'ready' || !temp.connected);
   let kindLit = $derived(kind === 'fan' ? fanSpeed > 0 : targetActive);
 
   // popover
@@ -51,6 +53,11 @@
   let popoverOpen = $state(false);
   let popoverStyle = $state('');
   let inputEl = $state<HTMLInputElement | null>(null);
+  const canSet = (name: string) => !editMode && klippy.state === 'ready' &&
+    temp.klippyState === 'ready' && temp.connected &&
+    temp.sensors.some(item => item.name === name && item.kind !== 'sensor');
+  const committer = createTemperatureTargetCommitter(api, () => chipEl, () => api.printer.id, canSet);
+  $effect(() => { void disabled; void temp.sensors; api.actions.invalidate(); });
 
   // «Время включения» — опциональная функция (колонка в настройках виджета): пока она выключена,
   // таймер не работает, и строки в поповере нет. Только для нагревателей.
@@ -73,14 +80,21 @@
     popoverOpen = true;
   }
   function closePopover(): void { popoverOpen = false; }
+  function activateChip(): void {
+    void invokeTemperatureAction(api, chipEl, 'temperature-open-chip', openPopover,
+      { name: sensorId }, () => !disabled && canSet(sensorId));
+  }
+  function dismissChip(origin: Element | null): void {
+    void invokeTemperatureAction(api, origin, 'temperature-close-chip', closePopover);
+  }
 
   $effect(() => {
-    // A target editor opened while ready cannot remain usable after Klippy stops.
-    if (klippy.state !== 'ready') popoverOpen = false;
+    // Drop a pending editor when its sensor, printer or Klippy state becomes unavailable.
+    if (disabled) popoverOpen = false;
   });
 
   function onKey(e: KeyboardEvent): void {
-    if (e.key === 'Escape') closePopover();
+    if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); dismissChip(chipEl); }
   }
 
   $effect(() => {
@@ -92,7 +106,7 @@
   async function handleSetTarget(e: Event): Promise<void> {
     e.preventDefault();
     if (!inputEl || !sensor) return;
-    const value = parseFloat(inputEl.value);
+    const value = Number(inputEl.value);
     if (!Number.isFinite(value) || value < 0) return;
 
     // невалидное «время» не должно молча теряться: остаёмся в поповере
@@ -102,13 +116,14 @@
       if (minutes === null) return;
     }
 
-    // сначала время, затем цель: цель запускает отсчёт, и он уже должен знать длительность
-    if (minutes !== null && minutes !== (temp.holdMinutes[sensor.name] ?? 0)) {
-      temp.setHoldMinutes(sensor.name, minutes);
-    }
-    await temp.setTarget(sensor.name, value);
-    closePopover();
+    const printerId = api.printer.id;
+    const name = sensor.name;
+    // The target Action saves deferred hold minutes before sending G-code.
+    if (await committer.commit(name, value, minutes ?? undefined) === 'done' &&
+      printerId === api.printer.id && name === sensorId) closePopover();
   }
+  const offPrinter = api.onPrinterChange(closePopover);
+  onDestroy(() => { offPrinter(); committer.dispose(); });
 </script>
 
 <div class="chip-root">
@@ -120,11 +135,13 @@
     class:missing
     class:interactive={!disabled}
     bind:this={chipEl}
-    onclick={openPopover}
+    onclick={activateChip}
     role={controlled ? 'button' : undefined}
     aria-disabled={controlled ? disabled : undefined}
     tabindex={controlled ? (disabled ? -1 : 0) : undefined}
-    onkeydown={(e) => { if (e.key === 'Enter' && controlled) openPopover(); }}
+    onkeydown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && !disabled) {
+      e.preventDefault(); activateChip();
+    } }}
   >
   {#if klippy.state != 'ready'}
     <KlippyNotReadyChip/>
@@ -156,7 +173,7 @@
   </div>
 
   {#if popoverOpen && sensor && klippy.state === 'ready'}
-    <div class="chip-popover-backdrop" onclick={closePopover} role="presentation"></div>
+    <div class="chip-popover-backdrop" onclick={(event) => dismissChip(event.currentTarget)} role="presentation"></div>
     <div class="chip-popover" style={popoverStyle}>
       <form onsubmit={handleSetTarget}>
         <label>
@@ -166,7 +183,8 @@
               <span class="pop-hint">/ max {maxTemp}</span>
             {/if}
           </span>
-          <input bind:this={inputEl} type="number" step="1" min="{minTemp ?? undefined}" max="{maxTemp ?? undefined}" value={sensor.target ?? 0} autofocus />
+          <!-- Zero turns a heater off even when Klipper's nonzero minimum is configured. -->
+          <input bind:this={inputEl} type="number" step="1" min="0" max="{maxTemp ?? undefined}" value={sensor.target ?? 0} autofocus />
         </label>
         {#if showHold}
           <!-- не <label>: HoldInput сам внутри <label>, вложенные label недопустимы -->
@@ -183,7 +201,7 @@
           </div>
         {/if}
         <div class="popover-actions">
-          <button type="button" onclick={closePopover}>{i18n.t('common.cancel')}</button>
+          <button type="button" onclick={(event) => dismissChip(event.currentTarget)}>{i18n.t('common.cancel')}</button>
           <button type="submit">{i18n.t('common.save')}</button>
         </div>
       </form>

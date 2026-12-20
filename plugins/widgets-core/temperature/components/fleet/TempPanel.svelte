@@ -1,12 +1,13 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import type { PluginApi } from '../../../../../plugin-sdk/src/types';
 
   import { useWidget, useI18n } from '../../../../../plugin-sdk/src/svelte/index';
 
   import { useTemperatureData } from '../../data/use-temperature.svelte.ts';
-  import { buildTargetGcode } from '../../lib/data.ts';
   import type { TemperatureSensor } from '../../types.ts';
   import TargetInput from '../shared/TargetInput.svelte';
+  import { createTemperatureTargetCommitter } from '../../actions';
 
   let {
     mpuApi,
@@ -35,12 +36,24 @@
   let busy = $state(false);
   let error = $state('');
   let errorSensor = $state<string | null>(null);
+  let rootEl = $state<HTMLDivElement | null>(null);
 
   /** Passive sensors and cards without a known target must never expose commands. */
   function canEdit(sensor: TemperatureSensor): boolean {
     return Boolean(injected?.printerId) && store.connected && store.klippyState === 'ready'
       && (sensor.kind === 'heater' || sensor.kind === 'fan');
   }
+  const committer = createTemperatureTargetCommitter(api, () => rootEl, () => printerId,
+    name => store.sensors.some(sensor => sensor.name === name && canEdit(sensor)),
+    (cause, name) => {
+      // Guard rejections already have a host notification for the card's printer.
+      if (!(cause as { rejection?: unknown } | null)?.rejection) {
+        errorSensor = name;
+        error = i18n.t('fleet.temps.setFailed');
+      }
+    });
+  onDestroy(() => committer.dispose());
+  $effect(() => { void store.sensors; void store.klippyState; void store.connected; api.actions.invalidate(); });
 
   /** Validate against this printer's discovered limits before sending a guarded request. */
   async function saveTarget(sensor: TemperatureSensor, value: number): Promise<void> {
@@ -49,8 +62,7 @@
     const withinLimits = Number.isFinite(value) && value >= 0
       && (value === 0 || sensor.minTemp == null || value >= sensor.minTemp)
       && (sensor.maxTemp == null || value <= sensor.maxTemp);
-    const script = withinLimits ? buildTargetGcode(sensor.name, sensor.kind, value) : null;
-    if (!script) {
+    if (!withinLimits) {
       error = i18n.t('fleet.temps.invalidTarget');
       return;
     }
@@ -58,12 +70,7 @@
     busy = true;
     error = '';
     try {
-      await api.moonrakerFor(printerId).request('printer.gcode.script', { script });
-    } catch (cause) {
-      // Guard rejections already appear in the host notification center for this printer.
-      if (!(cause as { rejection?: unknown } | null)?.rejection) {
-        error = i18n.t('fleet.temps.setFailed');
-      }
+      await committer.commit(sensor.name, value);
     } finally {
       busy = false;
     }
@@ -75,7 +82,7 @@
 </script>
 
 {#if store.klippyState === 'ready'}
-    <div class="fleet-temps">
+    <div class="fleet-temps" bind:this={rootEl}>
         {#if store.sensors.length === 0}
             <div class="ft-empty">{i18n.t('fleet.temps.noHeaters')}</div>
         {:else}

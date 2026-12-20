@@ -2,12 +2,14 @@
   import { usePluginApi } from '../../../../../plugin-sdk/src/svelte/index';
   import { useTemperatureData } from '../../data/use-temperature.svelte';
   import PickerSection from '../../../../shared/PickerAccordion.svelte';
+  import { temperatureControls } from '../../actions';
 
   let { params = {} }: { params?: Record<string, string> } = $props();
 
   const api = usePluginApi();
   const i18n = api.i18n;
   const temp = useTemperatureData(api);
+  const controls = temperatureControls(api);
 
   let rootEl = $state<HTMLDivElement | null>(null);
 
@@ -32,6 +34,15 @@
     ].filter((g) => g.items.length > 0);
   });
 
+  // Removed or already placed sensors must stop being selectable Action targets.
+  $effect(() => { void groups; api.actions.invalidate(); });
+
+  /** Shared picker headings use the owning Temperature view action. */
+  function bindSection(node: HTMLButtonElement, toggle: () => void): () => void {
+    const binding = controls.button(node, { id: 'temperature-toggle-picker-section', run: toggle });
+    return () => binding.destroy();
+  }
+
   function pickSensor(sensorName: string): void {
     const origin = rootEl;
     if (!origin) return;
@@ -51,9 +62,14 @@
   {:else}
     <div class="picker-accs">
       {#each groups as g (g.id)}
-        <PickerSection title={g.title} count={g.items.length}>
+        <PickerSection title={g.title} count={g.items.length} bindTrigger={bindSection}>
           {#each g.items as sensor (sensor.name)}
-            <button class="picker-item" onclick={() => pickSensor(sensor.name)}>
+            <button class="picker-item" use:controls.button={{
+              id: 'temperature-pick-chip', params: { name: sensor.name },
+              enabled: context => temp.sensors.some(item => item.name === context.params.name) &&
+                !placedIds.includes(context.params.name ?? ''),
+              run: context => pickSensor(context.params.name ?? ''),
+            }}>
               <span class="picker-name">{sensor.displayName}</span>
               <span class="picker-kind">{sensor.kind}</span>
             </button>
@@ -77,12 +93,13 @@
     border-radius: var(--radius-sm);
     background: transparent;
     cursor: pointer;
-    text-align: left;
+    text-align: start;
     font-size: var(--font-size-sm);
     transition: background var(--transition-fast);
   }
   .picker-item:hover { background: var(--bg-surface-hover); }
-  .picker-name { font-weight: 600; color: var(--text-primary); }
+  /* Long translated names shrink next to the sensor kind on narrow RTL layouts. */
+  .picker-name { font-weight: 600; color: var(--text-primary); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .picker-kind { font-family: monospace; font-size: var(--font-size-sm); color: var(--text-muted); }
   .picker-empty {
     color: var(--text-muted);

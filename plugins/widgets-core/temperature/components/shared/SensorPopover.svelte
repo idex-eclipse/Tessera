@@ -1,5 +1,6 @@
 <script lang="ts">
   import { useI18n } from '../../../../../plugin-sdk/src/svelte/index';
+  import type { ActionResult } from '../../../../../plugin-sdk/src/types';
   import { isRtl } from '../../../../shared/popover-align';
 
   import type { TempColumns, useTemperatureData } from '../../data/use-temperature.svelte';
@@ -20,12 +21,23 @@
     temp,
     columns,
     onClose,
+    onDismiss,
+    onSetTarget,
+    onSetHold,
+    onToggleChart,
+    onTogglePower,
   }: {
     anchor: HTMLElement;
     name: string;
     temp: ReturnType<typeof useTemperatureData>;
     columns: TempColumns;
+    /** Automatic cleanup when the sensor disappears stays local. */
     onClose: () => void;
+    onDismiss: () => void;
+    onSetTarget: (name: string, value: number) => void;
+    onSetHold: (name: string, minutes: number) => void;
+    onToggleChart: (name: string) => Promise<ActionResult>;
+    onTogglePower: (name: string) => Promise<ActionResult>;
   } = $props();
 
   const i18n = useI18n();
@@ -39,6 +51,14 @@
 
   let controllable = $derived(s != null && s.kind !== 'sensor');
   let showHold = $derived(columns.hold && s?.kind === 'heater');
+
+  /** Restore a native checkbox when the Action did not confirm the requested state. */
+  async function toggleSeries(event: Event, operation: (name: string) => Promise<ActionResult>): Promise<void> {
+    const input = event.currentTarget as HTMLInputElement;
+    const previous = !input.checked;
+    const result = await operation(name);
+    if (result !== 'done' && input.isConnected) input.checked = previous;
+  }
 
   let el = $state<HTMLDivElement | null>(null);
   let pos = $state({ top: -9999, left: -9999 });
@@ -75,7 +95,7 @@
 
   $effect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); onDismiss(); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -83,7 +103,7 @@
 </script>
 
 {#if s}
-  <div class="backdrop" onclick={onClose} role="presentation"></div>
+  <div class="backdrop" onclick={onDismiss} role="presentation"></div>
 
   <div
     class="pop"
@@ -101,7 +121,7 @@
     {#if controllable}
       <div class="row">
         <span class="lbl">{i18n.t('widgets.temperature.target')}</span>
-        <TargetInput block value={s.target} onCommit={(v) => temp.setTarget(s!.name, v)} />
+        <TargetInput block value={s.target} onCommit={(v) => onSetTarget(s!.name, v)} />
       </div>
     {/if}
 
@@ -116,7 +136,7 @@
           value={temp.holdMinutes[s.name] ?? 0}
           phase={st.phase}
           remainingMs={st.remainingMs}
-          onCommit={(m) => temp.setHoldMinutes(s!.name, m)}
+          onCommit={(m) => onSetHold(s!.name, m)}
         />
       </div>
     {/if}
@@ -125,7 +145,7 @@
       <input
         type="checkbox"
         checked={s.chartVisible}
-        onchange={() => temp.toggleChart(s!.name)}
+        onchange={(event) => { void toggleSeries(event, onToggleChart); }}
       />
       <span class="check-lbl">{i18n.t('widgets.temperature.tempOnChart')}</span>
     </label>
@@ -135,7 +155,7 @@
         <input
           type="checkbox"
           checked={s.powerVisible}
-          onchange={() => temp.togglePower(s!.name)}
+          onchange={(event) => { void toggleSeries(event, onTogglePower); }}
         />
         <span class="check-lbl">{i18n.t('widgets.temperature.powerOnChart')}</span>
         <span class="val power-val">{fmtPower(s.power, i18n.t('widgets.temperature.off'))}</span>

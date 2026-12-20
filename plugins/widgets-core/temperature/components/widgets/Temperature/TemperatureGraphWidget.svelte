@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
+  import type { ActionResult } from '../../../../../../plugin-sdk/src/types';
   import { ExtensionPoint, useI18n, useWidget } from '../../../../../../plugin-sdk/src/svelte/index';
 
   import KlipperNotReady from '../../../../../shared/klippy-state/KlippyNotReady.svelte';
@@ -10,6 +12,7 @@
   import SensorPopover from '../../shared/SensorPopover.svelte';
   import { observeWidth } from '../../../../../shared/responsive/observe-width';
   import { fmtPower, fmtRate, fmtTemp } from '../../../lib/format';
+  import { createTemperatureTargetCommitter, executeTemperatureDisplay, invokeTemperatureAction } from '../../../actions';
 
   const api = useWidget();
   const i18n = useI18n();
@@ -17,7 +20,30 @@
   const temp = useTemperatureData(api);
   const prefs = useTemperaturePrefs(api);
 
-  const { toggleChart, togglePower, setTarget } = temp;
+  let rootEl = $state<HTMLDivElement | null>(null);
+  const canSet = (name: string) => temp.klippyState === 'ready' && temp.connected &&
+    temp.sensors.some(sensor => sensor.name === name && sensor.kind !== 'sensor');
+  const committer = createTemperatureTargetCommitter(api, () => rootEl, () => api.printer.id, canSet);
+  onDestroy(() => committer.dispose());
+  $effect(() => { void temp.sensors; void temp.klippyState; void temp.connected; api.actions.invalidate(); });
+
+  /** Target fields share a printer Action; the field keeps its own draft locally. */
+  function setTarget(name: string, value: number): void { void committer.commit(name, value); }
+  function setHold(name: string, minutes: number): void {
+    void invokeTemperatureAction(api, rootEl, 'temperature-set-hold',
+      (context, signal) => executeTemperatureDisplay(api, context, signal, 'hold'),
+      { name, value: String(minutes) }, () => canSet(name));
+  }
+  function toggleChart(name: string): Promise<ActionResult> {
+    return invokeTemperatureAction(api, rootEl, 'temperature-toggle-chart',
+      (context, signal) => executeTemperatureDisplay(api, context, signal, 'chart'),
+      { name }, () => ready && temp.sensors.some(sensor => sensor.name === name));
+  }
+  function togglePower(name: string): Promise<ActionResult> {
+    return invokeTemperatureAction(api, rootEl, 'temperature-toggle-power',
+      (context, signal) => executeTemperatureDisplay(api, context, signal, 'power'),
+      { name }, () => canSet(name));
+  }
 
   let hasPrinter = $derived(api.printer.url !== '');
   let ready = $derived(temp.klippyState === 'ready');
@@ -71,6 +97,11 @@
   function closePopover(): void {
     openSensor = null;
   }
+  function dismissPopover(): void {
+    void invokeTemperatureAction(api, rootEl, 'temperature-close-sensor', closePopover);
+  }
+  const offPrinter = api.onPrinterChange(closePopover);
+  onDestroy(offPrinter);
 
   // закрываем popover, когда виджет вернулся к таблице
   $effect(() => {
@@ -93,7 +124,7 @@
 <!-- widget-temperature (replacement): the whole widget body; the header (TemperatureHeader) is a separate element, replace it with header-temperature too -->
 <ExtensionPoint point="widget-temperature">
   {#snippet original()}
-    <div class="temp-widget" use:observeWidth={(w) => (width = w)}>
+    <div class="temp-widget" bind:this={rootEl} use:observeWidth={(w) => (width = w)}>
       <!-- temperature-sensors (replacement): the sensor table / cards including the "no printer" and "not ready" notices; the chart stays -->
       <ExtensionPoint point="temperature-sensors">
         {#snippet original()}
@@ -113,7 +144,8 @@
                     style="--sensor-color: {s.color}"
                     aria-haspopup="dialog"
                     aria-expanded={openSensor === s.name}
-                    onclick={(e) => openPopover(s.name, e)}
+                    onclick={(e) => { void invokeTemperatureAction(api, e.currentTarget,
+                      'temperature-toggle-sensor', () => openPopover(s.name, e), { name: s.name }); }}
                   >
                     <span class="card-name">
                       <span class="icon-wrap" style="color: {s.color}">
@@ -137,6 +169,11 @@
                 {temp}
                 columns={prefs.columns}
                 onClose={closePopover}
+                onDismiss={dismissPopover}
+                onSetTarget={setTarget}
+                onSetHold={setHold}
+                onToggleChart={toggleChart}
+                onTogglePower={togglePower}
               />
             {/if}
           {:else}
@@ -217,7 +254,7 @@
                             value={temp.holdMinutes[s.name] ?? 0}
                             phase={st.phase}
                             remainingMs={st.remainingMs}
-                            onCommit={(m) => temp.setHoldMinutes(s.name, m)}
+                            onCommit={(m) => setHold(s.name, m)}
                           />
                         {/if}
                       </td>

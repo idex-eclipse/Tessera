@@ -53,7 +53,8 @@ export function buildTargetGcode(
 ): string | null {
   if (kind === 'fan') {
     const fan = name.replace(/^temperature_fan /, '');
-    return `SET_TEMPERATURE_FAN_TARGET FAN=${fan} TARGET=${target}`;
+    // Klipper names this argument TEMPERATURE_FAN, unlike SET_FAN_SPEED's FAN.
+    return `SET_TEMPERATURE_FAN_TARGET TEMPERATURE_FAN=${fan} TARGET=${target}`;
   }
 
   if (kind === 'heater') {

@@ -79,14 +79,18 @@ export function useTemperaturePrefs(api: PluginApi) {
   // watchSettings also re-binds to the new printer and reloads on a printer switch.
   onDestroy(watchSettings(api, load));
 
-  function setColumn(key: keyof TempColumns, value: boolean): void {
-    columns = { ...columns, [key]: value };
-    api.settingsFor(api.printer.id).set(COLUMNS_KEY, columns);
+  function setColumn(printerId: string, key: keyof TempColumns, value: boolean): void {
+    const settings = api.settingsFor(printerId);
+    const current = { ...DEFAULT_COLUMNS, ...(settings.get<Partial<TempColumns>>(COLUMNS_KEY) ?? {}) };
+    const next = { ...current, [key]: value };
+    // Write first so a rejected setting cannot leave the header showing a false choice.
+    settings.set(COLUMNS_KEY, next);
+    if (api.printer.id === printerId) columns = next;
   }
 
-  function setViewMode(mode: TempViewMode): void {
-    viewMode = mode;
-    api.settingsFor(api.printer.id).set(VIEW_MODE_KEY, mode);
+  function setViewMode(printerId: string, mode: TempViewMode): void {
+    api.settingsFor(printerId).set(VIEW_MODE_KEY, mode);
+    if (api.printer.id === printerId) viewMode = mode;
   }
 
   return {
@@ -583,21 +587,24 @@ function createTemperatureCore(api: PluginApi, printerId: string) {
     if (s) s.powerVisible = !s.powerVisible;
   }
 
-  async function setTarget(name: string, value: number): Promise<void> {
+  async function setTarget(name: string, value: number, signal?: AbortSignal): Promise<void> {
     const s = sensors.find((x) => x.name === name);
-    if (!s) return;
+    if (!s || s.kind === 'sensor' || klippyState !== 'ready' || !connected) {
+      throw new Error('Temperature sensor is unavailable');
+    }
+    if (!Number.isFinite(value) || value < 0 ||
+      value !== 0 && (s.minTemp !== null && value < s.minTemp || s.maxTemp !== null && value > s.maxTemp)) {
+      throw new Error('Temperature target is outside its configured range');
+    }
 
     const gcode = buildTargetGcode(name, s.kind, value);
-    if (!gcode) return;
+    if (!gcode) throw new Error('Temperature sensor is not controllable');
 
     const h = safeHandle();
-    if (!h) return;
-
-    try {
-      await h.request('printer.gcode.script', { script: gcode });
-    } catch (e) {
-      console.error('[temperature] setTarget failed:', gcode, e);
-    }
+    if (!h) throw new Error('Temperature printer is unavailable');
+    if (signal?.aborted) return;
+    // The host Action must observe the real Moonraker result and remain busy until it finishes.
+    await h.request('printer.gcode.script', { script: gcode });
   }
 
   // ------------------------------------------------------------------
@@ -668,13 +675,15 @@ function createTemperatureCore(api: PluginApi, printerId: string) {
   }
 
   function setHoldMinutes(name: string, minutes: number): void {
-    if (!Number.isFinite(minutes) || minutes < 0) return;
+    if (!sensors.some(sensor => sensor.name === name && sensor.kind === 'heater') ||
+      !Number.isFinite(minutes) || minutes < 0) throw new Error('Invalid heater hold duration');
     const m = Math.min(minutes, HOLD_MAX_MINUTES);
     const next = { ...holdMinutes };
     if (m > 0) next[name] = m;
     else delete next[name];
-    holdMinutes = next;
+    // Persistence precedes the visible timer state so failed writes can be reported by Action.
     settingsApi.set(HOLD_MINUTES_KEY, next);
+    holdMinutes = next;
     evalHolds();
   }
 
@@ -731,6 +740,20 @@ const keeper = createCoreKeeper<TemperatureStore>({
   create: (pid, api) => createTemperatureCore(api, pid),
   cap: 4,
 });
+
+/** Use the core of an Action's captured printer for its full operation.
+ * @param api The owning Core Widgets API.
+ * @param printerId Printer fixed when the Action started.
+ * @param operation Work using that printer's live sensors and settings.
+ * @returns The result after releasing the temporary core reference.
+ */
+export async function withTemperatureCore<T>(
+  api: PluginApi, printerId: string, operation: (core: TemperatureStore) => T | Promise<T>,
+): Promise<T> {
+  const core = keeper.acquire(printerId, api);
+  try { return await operation(core); }
+  finally { keeper.release(printerId); }
+}
 
 /**
  * Хук данных температур.

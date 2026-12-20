@@ -54,7 +54,7 @@ describe('temperature / buildTargetGcode', () => {
 
   it('builds temperature_fan gcode', () => {
     expect(buildTargetGcode('temperature_fan nevermore', 'fan', 40)).toBe(
-      'SET_TEMPERATURE_FAN_TARGET FAN=nevermore TARGET=40',
+      'SET_TEMPERATURE_FAN_TARGET TEMPERATURE_FAN=nevermore TARGET=40',
     );
   });
 

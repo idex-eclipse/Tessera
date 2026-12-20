@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { PluginApi } from '../../../../plugin-sdk/src/types';
 import type { TemperatureSensor } from '../types';
 import TempPanel from '../components/fleet/TempPanel.svelte';
+import { fakeTemperatureActions } from './helpers/fake-actions';
 
 const state = vi.hoisted(() => ({ sensors: [] as TemperatureSensor[] }));
 
@@ -12,9 +13,22 @@ vi.mock('../../../../plugin-sdk/src/svelte/index', () => ({
   useI18n: () => ({ t: (key: string, params?: Record<string, string>) =>
     key === 'fleet.temps.editTarget' ? `Set target for ${params?.name}` : key }),
 }));
-vi.mock('../data/use-temperature.svelte.ts', () => ({
-  useTemperatureData: () => ({ sensors: state.sensors, connected: true, klippyState: 'ready' }),
-}));
+vi.mock('../data/use-temperature.svelte.ts', async () => {
+  const { buildTargetGcode } = await import('../lib/data');
+  return {
+    useTemperatureData: () => ({ sensors: state.sensors, connected: true, klippyState: 'ready' }),
+    withTemperatureCore: async (api: PluginApi, printerId: string, operation: (core: unknown) => unknown) =>
+      operation({
+        get sensors() { return state.sensors; }, connected: true, klippyState: 'ready', holdMinutes: {},
+        setTarget: async (name: string, value: number) => {
+          const sensor = state.sensors.find(item => item.name === name)!;
+          await api.moonrakerFor(printerId).request('printer.gcode.script', {
+            script: buildTargetGcode(name, sensor.kind, value),
+          });
+        },
+      }),
+  };
+});
 
 /** Provide the three sensor kinds with limits that permit a zero off target. */
 function sensor(name: string, kind: TemperatureSensor['kind'], minTemp: number | null, maxTemp: number | null): TemperatureSensor {
@@ -34,15 +48,19 @@ function setup(request: (method: string, params: unknown) => Promise<unknown>) {
   ];
   const activeRequest = vi.fn(async () => ({}));
   const targetRequest = vi.fn(request);
+  const fake = fakeTemperatureActions(() => 'target');
   const api = {
     printer: { id: 'active' },
     moonrakerFor: vi.fn((id: string) => ({ request: id === 'target' ? targetRequest : activeRequest })),
+    actions: fake.actions,
+    onPrinterChange: () => () => {},
   } as unknown as PluginApi;
+  const offActions = fake.setup(api);
   const target = document.createElement('div');
   document.body.appendChild(target);
   const component = mount(TempPanel, { target, props: { mpuApi: api, mpuParams: { printerId: 'target' } } });
   flushSync();
-  return { target, targetRequest, activeRequest, stop: () => { unmount(component); target.remove(); } };
+  return { target, targetRequest, activeRequest, stop: () => { unmount(component); offActions(); target.remove(); } };
 }
 
 /** Commit through the same inline target field and Enter behavior as the widget. */
@@ -69,7 +87,7 @@ describe('fleet temperature targets', () => {
       await vi.waitFor(() => expect((view.target.querySelector('input[aria-label="Set target for extruder"]') as HTMLInputElement).disabled).toBe(false));
       commit(view, 'temperature_fan chamber', '40');
       await vi.waitFor(() => expect(view.targetRequest).toHaveBeenCalledWith('printer.gcode.script', {
-        script: 'SET_TEMPERATURE_FAN_TARGET FAN=chamber TARGET=40',
+        script: 'SET_TEMPERATURE_FAN_TARGET TEMPERATURE_FAN=chamber TARGET=40',
       }));
       expect(view.activeRequest).not.toHaveBeenCalled();
     } finally { view.stop(); }
