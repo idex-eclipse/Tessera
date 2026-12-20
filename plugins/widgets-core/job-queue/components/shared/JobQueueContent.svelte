@@ -6,6 +6,7 @@
   import Icon from '../../../../shared/icons/Icon.svelte';
   import { useKlippyState } from '../../../../shared/klippy-state/use-klippy-state.svelte.ts';
   import { useJobQueue } from '../../data/use-job-queue.svelte.ts';
+  import { executeJobQueueAction, jobQueueActionBridge, jobQueueControls } from '../../actions';
 
   /** Omit printerId in dashboard widgets; fleet dialogs pin all requests to their card. */
   let { printerId, api: providedApi }: { printerId?: string; api?: PluginApi } = $props();
@@ -14,7 +15,12 @@
   const i18n = api.i18n;
   const store = useJobQueue(api, printerId);
   const klippy = useKlippyState(api, printerId);
+  const controls = jobQueueControls(api);
+  const actionBridge = jobQueueActionBridge(api);
   let confirmClear = $state(false);
+
+  // Queue and Klippy changes affect Action availability without remounting every button.
+  $effect(() => { void store.available; void store.jobs; void store.state; void klippy.ready; api.actions.invalidate(); });
 
   function formatInQueue(seconds: number): string {
     if (!Number.isFinite(seconds)) return '—';
@@ -54,18 +60,29 @@
         {#if store.state === 'paused'}
           <button
             class="jq-btn"
-            disabled={!klippy.ready}
             title={!klippy.ready ? i18n.t('common.klipperNotReady') : undefined}
-            onclick={() => store.start()}
+            use:controls.button={{
+              id: 'job-queue-start',
+              enabled: () => store.available && store.jobs.length > 0 && store.state === 'paused' && klippy.ready,
+              run: (context, signal) => executeJobQueueAction(api, context, signal, 'start'),
+            }}
           >
             <Icon name="play" size={13} /> {i18n.t('widgets.jobQueue.start')}
           </button>
         {:else}
-          <button class="jq-btn" onclick={() => store.pause()}>
+          <button class="jq-btn" use:controls.button={{
+            id: 'job-queue-pause',
+            enabled: () => store.available && store.jobs.length > 0 && store.state !== 'paused',
+            run: (context, signal) => executeJobQueueAction(api, context, signal, 'pause'),
+          }}>
             <Icon name="pause" size={13} /> {i18n.t('widgets.jobQueue.pause')}
           </button>
         {/if}
-        <button class="jq-btn" onclick={() => (confirmClear = true)}>
+        <button class="jq-btn" use:controls.button={{
+          id: 'job-queue-ask-clear',
+          enabled: () => store.available && store.jobs.length > 0,
+          run: () => { confirmClear = true; },
+        }}>
           <Icon name="trash" size={13} /> {i18n.t('widgets.jobQueue.clear')}
         </button>
       </div>
@@ -83,8 +100,11 @@
             class="jq-ico"
             title={i18n.t('widgets.jobQueue.jump')}
             aria-label={i18n.t('widgets.jobQueue.jump')}
-            disabled={index === 0}
-            onclick={() => store.jump(job.job_id)}
+            use:controls.button={{
+              id: 'job-queue-jump', params: { jobId: job.job_id },
+              enabled: context => store.available && store.jobs.findIndex(item => item.job_id === context.params.jobId) > 0,
+              run: (context, signal) => executeJobQueueAction(api, context, signal, 'jump'),
+            }}
           >
             <Icon name="skip-next" size={13} />
           </button>
@@ -92,7 +112,11 @@
             class="jq-ico danger"
             title={i18n.t('widgets.jobQueue.remove')}
             aria-label={i18n.t('widgets.jobQueue.remove')}
-            onclick={() => store.remove([job.job_id])}
+            use:controls.button={{
+              id: 'job-queue-remove', params: { jobId: job.job_id },
+              enabled: context => store.available && store.jobs.some(item => item.job_id === context.params.jobId),
+              run: (context, signal) => executeJobQueueAction(api, context, signal, 'remove'),
+            }}
           >
             <Icon name="trash" size={13} />
           </button>
@@ -108,7 +132,13 @@
   message={i18n.t('widgets.jobQueue.clearConfirm')}
   confirmLabel={i18n.t('widgets.jobQueue.clear')}
   danger={true}
-  onConfirm={() => store.clearAll()}
+  {actionBridge}
+  closeOnConfirm={false}
+  onConfirm={async (context, signal) => {
+    if (!context || !signal) return;
+    await executeJobQueueAction(api, context, signal, 'clear');
+    if (!signal.aborted) confirmClear = false;
+  }}
   onClose={() => (confirmClear = false)}
 />
 

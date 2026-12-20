@@ -8,6 +8,7 @@
   import FleetDialog from '../../../../shared/fleet-dialog.svelte';
   import { jobQueueFleetTags } from '../../data/job-queue-fleet.ts';
   import { useJobQueue } from '../../data/use-job-queue.svelte.ts';
+  import { jobQueueActionBridge } from '../../actions';
   import JobQueueContent from '../shared/JobQueueContent.svelte';
 
   /** Fleet parameters bind queue state and commands to the card's printer. */
@@ -26,6 +27,7 @@
   const printerId = (mpuParams ?? params)?.printerId ?? api.printer.id;
   const printerName = $derived(api.printers.find((printer) => printer.id === printerId)?.name ?? printerId);
   const queue = useJobQueue(api, printerId);
+  const actionBridge = jobQueueActionBridge(api);
   const fleetSource = Symbol('job-queue');
   let open = $state(false);
 
@@ -39,13 +41,14 @@
   onDestroy(() => setFleetContribution(api.fleet, printerId, fleetSource, null));
 </script>
 
-<FleetActionButton label={api.i18n.t('widgets.jobQueue.title')} icon="rows" onclick={() => (open = true)} />
+<FleetActionButton label={api.i18n.t('widgets.jobQueue.title')} icon="rows" {actionBridge} onclick={() => (open = true)} />
 
 <FleetDialog
   {open}
   size="medium"
   title={api.i18n.t('widgets.jobQueue.fleetDialogTitle', { name: printerName })}
   closeLabel={api.i18n.t('common.close')}
+  {actionBridge}
   onClose={() => (open = false)}
 >
   <div class="queue-dialog-body">

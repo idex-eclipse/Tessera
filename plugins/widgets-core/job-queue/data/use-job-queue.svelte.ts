@@ -15,6 +15,9 @@ export interface QueuedJob {
   time_in_queue: number;
 }
 
+/** Moonraker queue commands exposed by the widget and Fleet dialog. */
+export type JobQueueCommand = 'start' | 'pause' | 'clear' | 'jump' | 'remove';
+
 // ------------------------------------------------------------------
 // Core factory: ядро СТАТИЧЕСКИ привязано к принтеру.
 // Legacy-режим (без printerId) = делегат, следующий за активным принтером.
@@ -94,31 +97,31 @@ function createJobQueueCore(api: PluginApi, printerId: string) {
     }
   }
 
-  // Actions
-
-  async function remove(ids: string[]): Promise<void> {
-    const s = await req<any>('server.job_queue.delete_job', { job_ids: ids });
-    if (s) applyStatus(s);
+  // Keep command failures visible to the Action host; only background status reads are optional.
+  async function command(method: string, params?: unknown, signal?: AbortSignal): Promise<void> {
+    if (signal?.aborted) return;
+    const status = await api.moonrakerFor(printerId).request<unknown>(method, params);
+    if (!signal?.aborted) applyStatus(status);
   }
 
-  async function clearAll(): Promise<void> {
-    const s = await req<any>('server.job_queue.delete_job', { all: true });
-    if (s) applyStatus(s);
+  async function remove(ids: string[], signal?: AbortSignal): Promise<void> {
+    await command('server.job_queue.delete_job', { job_ids: ids }, signal);
   }
 
-  async function pause(): Promise<void> {
-    const s = await req<any>('server.job_queue.pause');
-    if (s) applyStatus(s);
+  async function clearAll(signal?: AbortSignal): Promise<void> {
+    await command('server.job_queue.delete_job', { all: true }, signal);
   }
 
-  async function start(): Promise<void> {
-    const s = await req<any>('server.job_queue.start');
-    if (s) applyStatus(s);
+  async function pause(signal?: AbortSignal): Promise<void> {
+    await command('server.job_queue.pause', undefined, signal);
   }
 
-  async function jump(job_id: string): Promise<void> {
-    const s = await req<any>('server.job_queue.jump', { job_id });
-    if (s) applyStatus(s);
+  async function start(signal?: AbortSignal): Promise<void> {
+    await command('server.job_queue.start', undefined, signal);
+  }
+
+  async function jump(job_id: string, signal?: AbortSignal): Promise<void> {
+    await command('server.job_queue.jump', { job_id }, signal);
   }
 
   // Lifecycle
@@ -192,6 +195,33 @@ const keeper = createCoreKeeper<JobQueueStore>({
   create: (pid, api) => createJobQueueCore(api, pid),
   cap: 4,
 });
+
+/** Run a queue command on a retained core for the Action's printer.
+ * @param api The owning Core Widgets API.
+ * @param printerId Printer captured when the control was invoked.
+ * @param operation The existing Moonraker queue operation.
+ * @param jobId Stable queue selection for row operations.
+ * @param signal Action cancellation signal.
+ * @returns When the command completes or a stale selection is ignored.
+ */
+export async function runJobQueueCommand(
+  api: PluginApi, printerId: string, operation: JobQueueCommand, jobId?: string, signal?: AbortSignal,
+): Promise<void> {
+  if (!printerId || signal?.aborted) return;
+  // Retaining the core keeps its response bound to this printer after a tab switch or view unmount.
+  const core = keeper.acquire(printerId, api);
+  try {
+    if (operation === 'start') await core.start(signal);
+    else if (operation === 'pause') await core.pause(signal);
+    else if (operation === 'clear') await core.clearAll(signal);
+    else if (jobId && core.jobs.some(job => job.job_id === jobId)) {
+      if (operation === 'jump') await core.jump(jobId, signal);
+      else if (operation === 'remove') await core.remove([jobId], signal);
+    }
+  } finally {
+    keeper.release(printerId);
+  }
+}
 
 /**
  * Хук очереди заданий.

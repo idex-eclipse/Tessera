@@ -1,8 +1,9 @@
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { PluginApi } from '../../../../plugin-sdk/src/types';
+import type { ActionContext, ActionDefinition, ActionView, MpuParams, PluginApi } from '../../../../plugin-sdk/src/types';
 import JobQueueFleetPanel from '../components/fleet/JobQueueFleetPanel.svelte';
+import { setupJobQueueActions } from '../actions';
 
 const state = vi.hoisted(() => ({
   available: true,
@@ -22,6 +23,14 @@ vi.mock('../../../../plugin-sdk/src/svelte/index', () => ({
   useI18n: () => ({ locale: 'en', t: (key: string) => key }),
 }));
 vi.mock('../data/use-job-queue.svelte.ts', () => ({
+  runJobQueueCommand: async (_api: unknown, printerId: string, operation: string, jobId?: string) => {
+    state.target = printerId;
+    if (operation === 'pause') await state.pause();
+    if (operation === 'start') await state.start();
+    if (operation === 'clear') await state.clearAll();
+    if (operation === 'jump') await state.jump(jobId);
+    if (operation === 'remove') await state.remove([jobId]);
+  },
   useJobQueue: (_api: unknown, printerId?: string) => {
     state.target = printerId ?? '';
     return {
@@ -41,6 +50,23 @@ vi.mock('../../../shared/klippy-state/use-klippy-state.svelte.ts', () => ({
 }));
 
 function setup() {
+  const definitions = new Map<string, ActionDefinition>();
+  const listeners = new Set<() => void>();
+  const context = (params: Readonly<MpuParams> = {}): ActionContext => ({
+    printerId: 'target', pageId: null, viewId: 'queue-fleet', params,
+  });
+  const view: ActionView = {
+    id: 'queue-fleet',
+    state(id, params) { return { enabled: definitions.get(id)?.isEnabled?.(context(params)) === true, busy: false }; },
+    async invoke(id, params) {
+      const action = definitions.get(id);
+      if (!action?.isEnabled?.(context(params))) return 'unavailable';
+      try {
+        await action.execute(context(params), new AbortController().signal);
+        return 'done';
+      } catch { return 'failed'; }
+    },
+  };
   const api = {
     printer: { id: 'active', name: 'Active' },
     printers: [{ id: 'active', name: 'Active' }, { id: 'target', name: 'Printer B' }],
@@ -49,7 +75,14 @@ function setup() {
       t: (key: string, params?: Record<string, string>) => key === 'widgets.jobQueue.fleetDialogTitle'
         ? `Job Queue — ${params?.name}` : key,
     },
+    actions: {
+      register(action: ActionDefinition) { definitions.set(action.id, action); return () => { definitions.delete(action.id); }; },
+      view: () => view,
+      invalidate: () => { for (const listener of listeners) listener(); },
+      onChange(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
+    },
   } as unknown as PluginApi;
+  const offActions = setupJobQueueActions(api);
   const target = document.createElement('div');
   document.body.appendChild(target);
   const component = mount(JobQueueFleetPanel, {
@@ -60,7 +93,7 @@ function setup() {
   const launcher = target.querySelector('button') as HTMLButtonElement;
   launcher.click();
   flushSync();
-  return { target, stop: () => { unmount(component); target.remove(); } };
+  return { target, stop: () => { unmount(component); offActions(); target.remove(); } };
 }
 
 afterEach(() => {
@@ -72,7 +105,7 @@ afterEach(() => {
 });
 
 describe('fleet Job Queue dialog', () => {
-  it('uses the card printer and the same queue actions as the widget', () => {
+  it('uses the card printer and the same queue actions as the widget', async () => {
     const view = setup();
     try {
       expect(state.target).toBe('target');
@@ -81,10 +114,10 @@ describe('fleet Job Queue dialog', () => {
       const pause = [...view.target.querySelectorAll('button')]
         .find((button) => button.textContent?.includes('widgets.jobQueue.pause')) as HTMLButtonElement;
       pause.click();
-      expect(state.pause).toHaveBeenCalledTimes(1);
+      await vi.waitFor(() => expect(state.pause).toHaveBeenCalledTimes(1));
       const remove = view.target.querySelector('button.danger') as HTMLButtonElement;
       remove.click();
-      expect(state.remove).toHaveBeenCalledWith(['job-1']);
+      await vi.waitFor(() => expect(state.remove).toHaveBeenCalledWith(['job-1']));
     } finally { view.stop(); }
   });
 
@@ -109,5 +142,39 @@ describe('fleet Job Queue dialog', () => {
     expect(start.disabled).toBe(true);
     expect(start.title).toBe('common.klipperNotReady');
     view.stop();
+  });
+
+  it('keeps clear confirmation open after a failed command', async () => {
+    state.clearAll.mockRejectedValueOnce(new Error('Moonraker rejected clear'));
+    const view = setup();
+    try {
+      const clear = [...view.target.querySelectorAll('button')]
+        .find(button => button.textContent?.includes('widgets.jobQueue.clear')) as HTMLButtonElement;
+      clear.click();
+      flushSync();
+      const dialog = view.target.querySelector('[role="alertdialog"]') as HTMLElement;
+      expect(dialog).toBeTruthy();
+      (dialog.querySelector('.btn.danger') as HTMLButtonElement).click();
+      await vi.waitFor(() => expect(state.clearAll).toHaveBeenCalledOnce());
+      expect(view.target.querySelector('[role="alertdialog"]')).toBeTruthy();
+      (dialog.querySelector('.btn-secondary') as HTMLButtonElement).click();
+      flushSync();
+      expect(view.target.querySelector('[role="alertdialog"]')).toBeNull();
+    } finally { view.stop(); }
+  });
+
+  it('closes clear confirmation after Moonraker accepts the command', async () => {
+    const view = setup();
+    try {
+      const clear = [...view.target.querySelectorAll('button')]
+        .find(button => button.textContent?.includes('widgets.jobQueue.clear')) as HTMLButtonElement;
+      clear.click();
+      flushSync();
+      const dialog = view.target.querySelector('[role="alertdialog"]') as HTMLElement;
+      (dialog.querySelector('.btn.danger') as HTMLButtonElement).click();
+      await vi.waitFor(() => expect(state.clearAll).toHaveBeenCalledOnce());
+      await vi.waitFor(() => expect(view.target.querySelector('[role="alertdialog"]')).toBeNull());
+      expect(state.target).toBe('target');
+    } finally { view.stop(); }
   });
 });
