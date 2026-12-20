@@ -2,12 +2,14 @@
   import { usePluginApi } from '../../../../../plugin-sdk/src/svelte/index';
   import { useOutputs } from '../../data/use-outputs.svelte';
   import PickerSection from '../../../../shared/PickerAccordion.svelte'
+  import { outputsControls } from '../../actions';
 
   let { params = {} }: { params?: Record<string, string> } = $props();
 
   const api = usePluginApi();
   const i18n = api.i18n;
   const outputs = useOutputs(api);
+  const controls = outputsControls(api);
 
   let rootEl = $state<HTMLDivElement | null>(null);
 
@@ -44,6 +46,15 @@
     ].filter((g) => g.items.length > 0);
   });
 
+  // Removed or already placed outputs must stop being selectable Action targets.
+  $effect(() => { void groups; api.actions.invalidate(); });
+
+  /** Shared picker headings use the owning Outputs view action. */
+  function bindSection(node: HTMLButtonElement, toggle: () => void): () => void {
+    const binding = controls.button(node, { id: 'outputs-toggle-picker-section', run: toggle });
+    return () => binding.destroy();
+  }
+
   function pick(id: string): void {
     const origin = rootEl;
     if (!origin) return;
@@ -63,9 +74,14 @@
   {:else}
     <div class="picker-accs">
       {#each groups as g (g.id)}
-        <PickerSection title={g.title} count={g.items.length}>
+        <PickerSection title={g.title} count={g.items.length} bindTrigger={bindSection}>
           {#each g.items as it (it.id)}
-            <button class="picker-item" onclick={() => pick(it.id)}>
+            <button class="picker-item" use:controls.button={{
+              id: 'outputs-pick-chip', params: { id: it.id },
+              enabled: context => outputs.items.some(item => item.id === context.params.id) &&
+                !placedIds.includes(context.params.id ?? ''),
+              run: context => pick(context.params.id ?? ''),
+            }}>
               <span class="picker-name">{it.label}</span>
               <span class="picker-kind" dir="ltr">{it.kind}</span>
             </button>
@@ -87,7 +103,8 @@
     transition: background var(--transition-fast);
   }
   .picker-item:hover { background: var(--bg-surface-hover); }
-  .picker-name { font-weight: 600; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* The label may shrink beside a long Klipper kind on narrow RTL layouts. */
+  .picker-name { font-weight: 600; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
   .picker-kind { font-family: monospace; font-size: var(--font-size-sm); color: var(--text-muted); flex-shrink: 0; }
   .picker-empty { color: var(--text-muted); font-size: var(--font-size-sm); padding: var(--space-sm); text-align: center; }
 </style>

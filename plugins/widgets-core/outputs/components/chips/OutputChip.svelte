@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
+  import type { ActionResult } from '../../../../../plugin-sdk/src/types';
   import { usePluginApi } from '../../../../../plugin-sdk/src/svelte/index';
   import { useOutputs } from '../../data/use-outputs.svelte';
   import { useKlippyState } from '../../../../shared/klippy-state/use-klippy-state.svelte';
@@ -6,6 +8,7 @@
   import SliderField from '../../../../shared/slider-field/SliderField.svelte';
   import Icon from '../../../../shared/icons/Icon.svelte';
   import { placeChipPopover } from '../../../../shared/popover-align';
+  import { createOutputCommitter, invokeOutputsAction } from '../../actions';
 
   let { params = {} }: { params?: Record<string, string> } = $props();
 
@@ -52,11 +55,16 @@
 
   /** Cached output items must not stay interactive while Klippy is unavailable. */
   let disabled = $derived(editMode || missing || item === null || klippy.state !== 'ready');
+  const canSet = (id: string) => klippy.state === 'ready' && !editMode &&
+    outputs.items.some(it => it.id === id && !it.readOnly);
 
   // --- поповер ---
   let chipEl = $state<HTMLDivElement | null>(null);
   let popoverOpen = $state(false);
   let popoverStyle = $state('');
+  const committer = createOutputCommitter(api, () => chipEl, () => api.printer.id, canSet);
+  // Host availability follows the chip's current object and printer readiness.
+  $effect(() => { void disabled; void item; api.actions.invalidate(); });
 
   function openPopover(): void {
     if (disabled) return;
@@ -67,22 +75,32 @@
     popoverOpen = true;
   }
   function closePopover(): void { popoverOpen = false; }
+  function activateChip(): void {
+    void invokeOutputsAction(api, chipEl, 'outputs-open-chip', openPopover,
+      { id: objectId }, () => !disabled);
+  }
+  function dismissChip(origin: Element | null): void {
+    void invokeOutputsAction(api, origin, 'outputs-close-chip', closePopover);
+  }
 
   $effect(() => {
-    // Hide controls that were open when Klippy lost readiness.
-    if (klippy.state !== 'ready') popoverOpen = false;
+    // Hide controls if the chip loses its item, readiness or editing permission.
+    if (disabled) popoverOpen = false;
   });
 
   $effect(() => {
     if (!popoverOpen) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') popoverOpen = false; };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      e.preventDefault();
+      dismissChip(chipEl);
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   });
 
-  function sendRaw(raw: number): void {
-    if (!item) return;
-    outputs.setValue(item.id, raw);
+  function sendRaw(raw: number): Promise<ActionResult> {
+    return item ? committer.commit(item.id, raw) : Promise.resolve('unavailable');
   }
 
   /** Значения слайдера: для pin — raw в диапазоне min..max, для fan — % 0..100. */
@@ -95,15 +113,15 @@
   function commitSlider(v: number): void {
     if (!item) return;
     if (item.kind === 'output_pin') {
-      sendRaw(v);
+      void sendRaw(v);
     } else {
-      sendRaw(Math.min(1, Math.max(0, v / 100)));
+      void sendRaw(Math.min(1, Math.max(0, v / 100)));
     }
   }
 
   function resetSlider(): void {
     if (!item) return;
-    sendRaw(item.kind === 'output_pin' ? item.min : 0);
+    void sendRaw(item.kind === 'output_pin' ? item.min : 0);
   }
 
   const PRESETS_ALL = [0, 25, 50, 75, 100];
@@ -120,14 +138,21 @@
   function presetValue(pct: number): number {
     if (!item) return 0;
     const raw = item.min + (pct / 100) * (item.max - item.min);
-    if (item.kind === 'output_pin' && item.step >= 1) return Math.round(raw);
+    // A scaled PWM pin may have a step above one; only digital pins need integer presets.
+    if (item.kind === 'output_pin' && !item.pwm) return Math.round(raw);
     return raw;
   }
 
-  function sendPreset(pct: number): void {
-    sendRaw(presetValue(pct));
-    closePopover();   // коммит-действие закрывает поповер, как set-target у temperature
+  async function sendPreset(pct: number): Promise<void> {
+    const printerId = api.printer.id;
+    const id = item?.id;
+    if (await sendRaw(presetValue(pct)) === 'done' && printerId === api.printer.id && id === item?.id) {
+      closePopover();
+    }
   }
+
+  const offPrinter = api.onPrinterChange(closePopover);
+  onDestroy(() => { offPrinter(); committer.dispose(); });
 
   let currentPct = $derived(Math.round(valueNorm * 100));
   function isPresetActive(pct: number): boolean {
@@ -145,11 +170,11 @@
     class:missing
     class:interactive={!disabled}
     bind:this={chipEl}
-    onclick={openPopover}
+    onclick={activateChip}
     role="button"
     aria-disabled={disabled}
     tabindex={disabled ? -1 : 0}
-    onkeydown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && !disabled) { e.preventDefault(); openPopover(); } }}
+    onkeydown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && !disabled) { e.preventDefault(); activateChip(); } }}
     title={readOnly ? i18n.t('widgets.outputs.autoNote') : undefined}
   >
     {#if klippy.state !== 'ready'}
@@ -178,7 +203,7 @@
   </div>
 
   {#if popoverOpen && item && klippy.state === 'ready'}
-    <div class="chip-popover-backdrop" onclick={closePopover} role="presentation"></div>
+    <div class="chip-popover-backdrop" onclick={(e) => dismissChip(e.currentTarget)} role="presentation"></div>
     <div class="chip-popover" style={popoverStyle}>
       <div class="pop-title">{label}</div>
 
@@ -196,7 +221,7 @@
             <button
               class="preset-btn"
               class:active={isPresetActive(pct)}
-              onclick={() => sendPreset(pct)}
+              onclick={() => { void sendPreset(pct); }}
             >
               {#if isBinaryPin}
                 {pct === 0 ? i18n.t('widgets.outputs.stateOff') : i18n.t('widgets.outputs.stateOn')}

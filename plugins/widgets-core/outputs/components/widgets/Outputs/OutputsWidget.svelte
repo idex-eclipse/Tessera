@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import { ExtensionPoint, useWidget, useI18n } from '../../../../../../plugin-sdk/src/svelte/index';
 
   import SectionAccordion from '../../../../../shared/accordion/SectionAccordion.svelte';
@@ -11,12 +12,29 @@
   import KlipperNotReady from '../../../../../shared/klippy-state/KlippyNotReady.svelte';
   import { useKlippyState } from '../../../../../shared/klippy-state/use-klippy-state.svelte.ts';
   import { useOutputs } from '../../../data/use-outputs.svelte.ts';
+  import { createOutputCommitter, invokeOutputsAction } from '../../../actions';
 
   const api = useWidget();
   const i18n = useI18n();
   const store = useOutputs(api);
   const klippy = useKlippyState(api);
   const sections = useAccordionState(api, 'outputs.sections');
+  let rootEl = $state<HTMLDivElement | null>(null);
+  const canSet = (id: string) => klippy.ready && store.items.some(it => it.id === id && !it.readOnly);
+  // Slider drafts stay local; only committed values enter the printer Action queue.
+  const committer = createOutputCommitter(api, () => rootEl, () => api.printer.id, canSet);
+  onDestroy(() => committer.dispose());
+  $effect(() => { void store.items; void klippy.ready; api.actions.invalidate(); });
+
+  /** The accordion state belongs to this mounted view. */
+  function toggle(section: 'controlled' | 'automatic', defaultOpen: boolean): void {
+    void invokeOutputsAction(api, rootEl, 'outputs-toggle-section', () => {
+      sections.toggle(section, box.narrow, defaultOpen);
+    });
+  }
+
+  /** Reset and slider input use the same validated printer command. */
+  function commit(id: string, value: number): void { void committer.commit(id, value); }
 
   function speedOf(id: string): number {
     return store.values[id] ?? 0;
@@ -50,14 +68,14 @@
     {:else if store.items.length === 0}
       <p class="empty">{i18n.t('widgets.outputs.empty')}</p>
     {:else}
-      <div class="outputs-box" use:observeWidgetBox={(b) => (box = b)}>
+      <div class="outputs-box" bind:this={rootEl} use:observeWidgetBox={(b) => (box = b)}>
         <div class="outputs">
           {#if controlled.length > 0}
             <SectionAccordion
               title={i18n.t('widgets.outputs.groupControlled')}
               {accordion}
               open={sections.isOpen('controlled', box.narrow, true)}
-              onToggle={() => sections.toggle('controlled', box.narrow, true)}
+              onToggle={() => toggle('controlled', true)}
               bind:contentHeight={controlledHeight}
             >
               <SliderGrid {columns}>
@@ -70,8 +88,8 @@
                       max={it.max}
                       step={it.step}
                       decimals={it.decimals}
-                      onCommit={(v) => store.setValue(it.id, v)}
-                      onReset={() => store.setValue(it.id, Math.max(it.min, 0))}
+                      onCommit={(v) => commit(it.id, v)}
+                      onReset={() => commit(it.id, it.min)}
                     />
                   {:else}
                     <SliderField
@@ -81,8 +99,8 @@
                       max={100}
                       step={1}
                       unit="%"
-                      onCommit={(v) => store.setValue(it.id, v / 100)}
-                      onReset={() => store.setValue(it.id, 0)}
+                      onCommit={(v) => commit(it.id, v / 100)}
+                      onReset={() => commit(it.id, 0)}
                     />
                   {/if}
                 {/each}
@@ -95,7 +113,7 @@
               title={i18n.t('widgets.outputs.groupAuto')}
               {accordion}
               open={sections.isOpen('automatic', box.narrow, false)}
-              onToggle={() => sections.toggle('automatic', box.narrow, false)}
+              onToggle={() => toggle('automatic', false)}
               bind:contentHeight={automaticHeight}
             >
               <SliderGrid {columns}>

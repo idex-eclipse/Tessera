@@ -21,6 +21,8 @@ export interface OutputItem {
   max: number;
   step: number;
   decimals: number;
+  /** Digital pins accept only 0/1; PWM pins may use their configured scale. */
+  pwm?: boolean;
   /** klipper controlled */
   readOnly: boolean;
 }
@@ -73,10 +75,11 @@ function createOutputsCore(api: PluginApi, printerId: string) {
     return typeof v === 'number' && Number.isFinite(v) ? v : null;
   }
 
-  function script(cmd: string): void {
-    safeHandle()
-      ?.request('printer.gcode.script', { script: cmd })
-      .catch((e) => console.error('[outputs] gcode failed:', cmd, e));
+  async function script(cmd: string): Promise<void> {
+    const handle = safeHandle();
+    if (!handle) throw new Error('Outputs printer is unavailable');
+    // Keep the Action reserved until Moonraker accepts or rejects the command.
+    await handle.request('printer.gcode.script', { script: cmd });
   }
 
   function applyDelta(d: any): void {
@@ -149,20 +152,22 @@ function createOutputsCore(api: PluginApi, printerId: string) {
           });
         } else if (key.startsWith('output_pin ')) {
           const cfg = settings[key] ?? {};
-          if (cfg.static === true) continue; // static-пин не управляется SET_PIN
           const name = key.slice('output_pin '.length);
-          const min = Number(cfg.minimum ?? 0);
-          const max = Number(cfg.maximum ?? 1);
-          const pwm = cfg.pwm !== false;
+          // Klipper defaults to a digital pin; only PWM uses the optional scale.
+          const pwm = cfg.pwm === true;
+          const configuredScale = Number(cfg.scale ?? 1);
+          const max = pwm && Number.isFinite(configuredScale) && configuredScale > 0 ? configuredScale : 1;
+          const step = pwm ? max / 100 : 1;
           next.push({
             id: key,
             kind: 'output_pin',
             name,
             label: prettify(name),
-            min,
+            min: 0,
             max,
-            step: pwm ? Math.max((max - min) / 100, 0.01) : 1,
-            decimals: pwm ? 2 : 0,
+            step,
+            decimals: pwm ? Math.min(8, Math.max(2, Math.ceil(-Math.log10(step)))) : 0,
+            pwm,
             readOnly: false,
           });
         }
@@ -225,16 +230,21 @@ function createOutputsCore(api: PluginApi, printerId: string) {
   }
 
   // Actions
-  function setValue(id: string, raw: number): void {
+  async function setValue(id: string, raw: number, signal?: AbortSignal): Promise<void> {
     const it = items.find((x) => x.id === id);
-    if (!it || it.readOnly) return;
+    if (!it || it.readOnly) throw new Error('Output is no longer controllable');
+    if (!Number.isFinite(raw) || raw < it.min || raw > it.max ||
+      it.kind === 'output_pin' && !it.pwm && raw !== 0 && raw !== 1) {
+      throw new Error('Output value is outside its configured range');
+    }
+    if (signal?.aborted) return;
 
     if (it.kind === 'fan') {
-      script(raw <= 0 ? 'M107' : `M106 S${Math.round(raw * 255)}`);
+      await script(raw <= 0 ? 'M107' : `M106 S${Math.round(raw * 255)}`);
     } else if (it.kind === 'fan_generic') {
-      script(`SET_FAN_SPEED FAN=${it.name} SPEED=${Math.round(raw * 10000) / 10000}`);
+      await script(`SET_FAN_SPEED FAN=${it.name} SPEED=${Math.round(raw * 10000) / 10000}`);
     } else {
-      script(`SET_PIN PIN=${it.name} VALUE=${raw}`);
+      await script(`SET_PIN PIN=${it.name} VALUE=${raw}`);
     }
   }
 
@@ -303,6 +313,20 @@ const keeper = createCoreKeeper<OutputsStore>({
   create: (pid, api) => createOutputsCore(api, pid),
   cap: 4,
 });
+
+/** Execute an output operation using the Action's captured printer.
+ * @param api The owning Core Widgets API.
+ * @param printerId Printer fixed when the Action began.
+ * @param operation Work using that printer's live output metadata.
+ * @returns The result after releasing the temporary core reference.
+ */
+export async function withOutputsCore<T>(
+  api: PluginApi, printerId: string, operation: (core: OutputsStore) => T | Promise<T>,
+): Promise<T> {
+  const core = keeper.acquire(printerId, api);
+  try { return await operation(core); }
+  finally { keeper.release(printerId); }
+}
 
 /**
  * Хук выходов (вентиляторы/пины).
