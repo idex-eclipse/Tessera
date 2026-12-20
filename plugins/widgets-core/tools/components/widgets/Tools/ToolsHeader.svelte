@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import { ExtensionPoint, useWidget, useI18n } from '../../../../../../plugin-sdk/src/svelte/index';
   import Icon from '../../../../../shared/icons/Icon.svelte';
   import ConfirmDialog from '../../../../../shared/confirm-dialog.svelte';
@@ -8,6 +9,7 @@
 
   import { useToolhead } from '../../../data/use-toolhead.svelte.ts';
   import { isRtl } from '../../../../../shared/popover-align';
+  import { executeToolsAction, invokeToolsAction, invokeToolsPrinterAction, toolsActionBridge } from '../../../actions';
 
   import '../../../../../shared/input/inputs.css';
 
@@ -15,6 +17,10 @@
   const i18n = useI18n();
   const store = useToolhead(api);
   const klippy = useKlippyState(api);
+  const helpBridge = toolsActionBridge(api, { 'help-open': 'tools-help-open', 'help-close': 'tools-help-close' });
+  const confirmBridge = toolsActionBridge(api, {
+    'dialog-confirm': 'tools-force-move', 'dialog-cancel': 'tools-close-force-confirm',
+  });
 
   let menuOpen = $state(false);
   let confirmFM = $state(false);
@@ -32,18 +38,37 @@
     menuOpen = !menuOpen;
   }
 
-  function setStep(i: number, raw: string): void {
-    const n = Number(raw);
-    if (!Number.isFinite(n) || n <= 0) return;
-    const arr = [...store.ui.steps];
-    arr[i] = n;
-    store.setSteps(arr);
+  /** Restore a native setting control from the current printer after validation or a failed write. */
+  async function saveValue(element: HTMLInputElement | HTMLSelectElement, key: string,
+    current: () => string, extra: Record<string, string> = {}): Promise<void> {
+    await invokeToolsPrinterAction(api, element, 'tools-set-setting',
+      { key, value: element.value, ...extra });
+    if (element.isConnected) element.value = current();
   }
 
-  function setFeed(key: 'feedXY' | 'feedZ', raw: string): void {
-    const n = Number(raw);
-    if (Number.isFinite(n) && n > 0) store.setFeed(key, n);
+  /** The browser changes a checkbox before Action validation, so reflect the stored value afterward. */
+  async function saveCheck(element: HTMLInputElement, key: string,
+    current: () => boolean, extra: Record<string, string> = {}): Promise<void> {
+    await invokeToolsPrinterAction(api, element, 'tools-set-setting',
+      { key, value: String(element.checked), ...extra });
+    if (element.isConnected) element.checked = current();
   }
+
+  /** Settings and confirmation belong to the original printer's mounted view. */
+  const offPrinter = api.onPrinterChange(() => { menuOpen = false; confirmFM = false; });
+  onDestroy(offPrinter);
+  function onKey(event: KeyboardEvent): void {
+    if (event.key !== 'Escape' || event.defaultPrevented) return;
+    if (menuOpen) {
+      event.preventDefault();
+      void invokeToolsAction(api, btnEl, 'tools-close-menu', () => { menuOpen = false; });
+    }
+  }
+  $effect(() => {
+    if (!menuOpen) return;
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
 </script>
 
 <!-- header-tools (replacement): the header bar; its menu below opens only from the original. Replace it together with widget-tools: the buttons drive the original body -->
@@ -55,9 +80,11 @@
         class:active={store.forceMove}
         disabled={!klippy.ready}
         title={!klippy.ready ? i18n.t('common.klipperNotReady') : undefined}
-        onclick={() => {
-          if (store.forceMove) store.setForceMove(false);
-          else confirmFM = true;
+        onclick={(event) => {
+          if (store.forceMove) void invokeToolsPrinterAction(api, event.currentTarget,
+            'tools-force-move', { value: 'false' });
+          else void invokeToolsAction(api, event.currentTarget,
+            'tools-open-force-confirm', () => { confirmFM = true; });
         }}
       >
         {i18n.t('widgets.tools.forceMove')}
@@ -67,7 +94,7 @@
         class="fm-btn"
         disabled={!klippy.ready}
         title={!klippy.ready ? i18n.t('common.klipperNotReady') : undefined}
-        onclick={() => store.motorsOff()}
+        onclick={(event) => { void invokeToolsPrinterAction(api, event.currentTarget, 'tools-motors-off'); }}
       >
         {i18n.t('widgets.tools.motorsOff')}
       </button>
@@ -76,13 +103,13 @@
         class="hdr-btn"
         class:active={menuOpen}
         bind:this={btnEl}
-        onclick={toggleMenu}
+        onclick={(event) => { void invokeToolsAction(api, event.currentTarget, 'tools-toggle-menu', toggleMenu); }}
         title={i18n.t('widgets.tools.settings')}
       >
         <Icon name="settings" size={15} />
       </button>
 
-      <HeaderHelp title={i18n.t('widgets.tools.help.Title')}>
+      <HeaderHelp title={i18n.t('widgets.tools.help.Title')} actionBridge={helpBridge}>
         <h4>{i18n.t('widgets.tools.help.MoveTitle')}</h4>
         <p>{i18n.t('widgets.tools.help.MoveText')}</p>
 
@@ -103,7 +130,8 @@
 </ExtensionPoint>
 
 {#if menuOpen}
-  <div class="menu-backdrop" onclick={() => (menuOpen = false)} role="presentation"></div>
+  <div class="menu-backdrop" onclick={(event) => { void invokeToolsAction(api, event.currentTarget,
+    'tools-close-menu', () => { menuOpen = false; }); }} role="presentation"></div>
 
   <div
     class="menu"
@@ -115,7 +143,7 @@
       <span>{i18n.t('widgets.tools.controlType')}</span>
       <select
         value={store.ui.style}
-        onchange={(e) => store.setStyle(e.currentTarget.value as 'cross' | 'rows')}
+        onchange={(e) => { void saveValue(e.currentTarget, 'style', () => store.ui.style); }}
       >
         <option value="cross">{i18n.t('widgets.tools.styleCross')}</option>
         <option value="rows">{i18n.t('widgets.tools.styleRows')}</option>
@@ -134,7 +162,7 @@
             <input
               type="checkbox"
               checked={store.ui.invert[axis]}
-              onchange={(e) => store.setInvert(axis, e.currentTarget.checked)}
+              onchange={(e) => { void saveCheck(e.currentTarget, 'invert', () => store.ui.invert[axis], { axis }); }}
             />
             {axis.toUpperCase()}
           </label>
@@ -152,7 +180,7 @@
             min="0.001"
             step="any"
             value={s}
-            onchange={(e) => setStep(i, e.currentTarget.value)}
+            onchange={(e) => { void saveValue(e.currentTarget, 'step', () => String(store.ui.steps[i]), { index: String(i) }); }}
           />
           <span class="mpu-field-unit">mm</span>
         </label>
@@ -168,7 +196,7 @@
         min="1"
         step="any"
         value={store.ui.feedXY}
-        onchange={(e) => setFeed('feedXY', e.currentTarget.value)}
+        onchange={(e) => { void saveValue(e.currentTarget, 'feedXY', () => String(store.ui.feedXY)); }}
       />
       <span class="mpu-field-unit">mm/s</span>
     </label>
@@ -180,7 +208,7 @@
         min="0.1"
         step="any"
         value={store.ui.feedZ}
-        onchange={(e) => setFeed('feedZ', e.currentTarget.value)}
+        onchange={(e) => { void saveValue(e.currentTarget, 'feedZ', () => String(store.ui.feedZ)); }}
       />
       <span class="mpu-field-unit">mm/s</span>
     </label>
@@ -190,7 +218,7 @@
       <input
         type="checkbox"
         checked={store.ui.directMode}
-        onchange={(e) => store.setDirectMode(e.currentTarget.checked)}
+        onchange={(e) => { void saveCheck(e.currentTarget, 'directMode', () => store.ui.directMode); }}
       />
       {i18n.t('widgets.tools.directMode')}
     </label>
@@ -203,10 +231,7 @@
           type="text"
           maxlength="1"
           value={store.ui.directAxis}
-          onchange={(e) => {
-            store.setDirectAxis(e.currentTarget.value);
-            e.currentTarget.value = store.ui.directAxis;
-          }}
+          onchange={(e) => { void saveValue(e.currentTarget, 'directAxis', () => store.ui.directAxis); }}
         />
       </label>
       <p class="menu-hint">{i18n.t('widgets.tools.directHint')}</p>
@@ -220,8 +245,10 @@
   message={i18n.t('widgets.tools.forceMoveWarn')}
   confirmLabel={i18n.t('widgets.tools.forceMove')}
   danger={true}
-  onConfirm={() => store.setForceMove(true)}
+  onConfirm={(context, signal) => context && signal ? executeToolsAction(api, 'tools-force-move',
+    { ...context, params: { ...context.params, value: 'true' } }, signal) : undefined}
   onClose={() => (confirmFM = false)}
+  actionBridge={confirmBridge}
 />
 
 <style>

@@ -167,10 +167,11 @@ function createToolheadCore(api: PluginApi, printerId: string) {
     return typeof v === 'number' && Number.isFinite(v) ? v : null;
   }
 
-  function script(cmd: string): void {
-    safeHandle()
-      ?.request('printer.gcode.script', { script: cmd })
-      .catch((e) => console.error('[tools] gcode failed:', cmd, e));
+  async function script(cmd: string): Promise<void> {
+    const handle = safeHandle();
+    if (!handle || handle.readyState !== 'open') throw new Error('Tools printer is unavailable');
+    // The host Action must observe the guarded Moonraker result before reporting success.
+    await handle.request('printer.gcode.script', { script: cmd });
   }
 
   // Spoolman fetch
@@ -556,13 +557,14 @@ function createToolheadCore(api: PluginApi, printerId: string) {
   }
 
   function setFeed(key: 'feedXY' | 'feedZ', v: number): void {
-    ui[key] = v;
+    // Persist first so a failed settings write cannot leave a false visible value.
     settingsApi.set(`tools.${key}`, v);
+    ui[key] = v;
   }
 
   function setStyle(s: 'cross' | 'rows'): void {
-    ui.style = s;
     settingsApi.set('tools.style', s);
+    ui.style = s;
   }
 
   // Строки шире виджета: показываем крест, выбор пользователя в настройках не меняется.
@@ -573,32 +575,34 @@ function createToolheadCore(api: PluginApi, printerId: string) {
   }
 
   function setInvert(axis: 'x' | 'y' | 'z', v: boolean): void {
-    ui.invert = { ...ui.invert, [axis]: v };
-    settingsApi.set('tools.invert', ui.invert);
+    const invert = { ...ui.invert, [axis]: v };
+    settingsApi.set('tools.invert', invert);
+    ui.invert = invert;
   }
 
   function setSteps(arr: number[]): void {
-    ui.steps = [...arr];
-    settingsApi.set('tools.steps', ui.steps);
+    const steps = [...arr];
+    settingsApi.set('tools.steps', steps);
+    ui.steps = steps;
   }
 
   function setDirectMode(v: boolean): void {
-    ui = { ...ui, directMode: v };
     settingsApi.set('tools.directMode', v);
+    ui = { ...ui, directMode: v };
   }
 
   function setDirectAxis(axis: string): void {
     const trimmed = (axis || '').trim().toUpperCase();
     const first = trimmed.charAt(0);
     const a = /^[A-Z]$/.test(first) ? first : (ui.directAxis || 'U');
-    ui = { ...ui, directAxis: a };
     settingsApi.set('tools.directAxis', a);
+    ui = { ...ui, directAxis: a };
   }
 
-  function setPA(patch: { advance?: number; smooth?: number }): void {
-    const e = th.activeExtruder;
+  function setPA(patch: { advance?: number; smooth?: number }, extruder = th.activeExtruder): Promise<void> {
+    const e = extruder;
     const cur = th.pa[e] ?? meta.defaults.pa[e] ?? { advance: 0, smooth: 0.04 };
-    script(
+    return script(
       `SET_PRESSURE_ADVANCE EXTRUDER=${e} ADVANCE=${patch.advance ?? cur.advance} SMOOTH_TIME=${patch.smooth ?? cur.smooth}`,
     );
   }
@@ -608,36 +612,37 @@ function createToolheadCore(api: PluginApi, printerId: string) {
     speed?: number;
     extra?: number;
     unspeed?: number;
-  }): void {
+  }): Promise<void> {
     const parts: string[] = [];
     if (patch.length != null) parts.push(`RETRACT_LENGTH=${patch.length}`);
     if (patch.speed != null) parts.push(`RETRACT_SPEED=${patch.speed}`);
     if (patch.extra != null) parts.push(`UNRETRACT_EXTRA_LENGTH=${patch.extra}`);
     if (patch.unspeed != null) parts.push(`UNRETRACT_SPEED=${patch.unspeed}`);
-    if (parts.length > 0) script(`SET_RETRACTION ${parts.join(' ')}`);
+    if (parts.length === 0) return Promise.resolve();
+    return script(`SET_RETRACTION ${parts.join(' ')}`);
   }
 
   // ------------------------------------------------------------------
   // Actions
   // ------------------------------------------------------------------
 
-  function jog(axis: 'X' | 'Y' | 'Z', dist: number, useInvert = true): void {
+  function jog(axis: 'X' | 'Y' | 'Z', dist: number, useInvert = true): Promise<void> {
     const inv =
       useInvert && ui.invert[axis.toLowerCase() as 'x' | 'y' | 'z'] ? -1 : 1;
     const d = dist * inv;
-    script(`G91\nG0 ${axis}${d} F${Math.round(feedFor(axis) * 60)}\nG90`);
+    return script(`G91\nG0 ${axis}${d} F${Math.round(feedFor(axis) * 60)}\nG90`);
   }
 
-  function moveTo(axis: 'X' | 'Y' | 'Z', value: number): void {
-    script(`G90\nG0 ${axis}${value} F${Math.round(feedFor(axis) * 60)}`);
+  function moveTo(axis: 'X' | 'Y' | 'Z', value: number): Promise<void> {
+    return script(`G90\nG0 ${axis}${value} F${Math.round(feedFor(axis) * 60)}`);
   }
 
-  function forceMoveStepper(stepper: string, dist: number): void {
+  function forceMoveStepper(stepper: string, dist: number): Promise<void> {
     const axis = stepper.toLowerCase().includes('z') ? 'Z' : 'X';
     // инверсия берётся из ui.invert по оси (как в jog); раньше читался устаревший булев флаг
     // и после перехода на формат {x,y,z} инверсия FORCE_MOVE молча не применялась
     const d = dist * (ui.invert[axis.toLowerCase() as 'x' | 'z'] ? -1 : 1);
-    script(`FORCE_MOVE STEPPER="${stepper}" DISTANCE=${d} VELOCITY=${feedFor(axis)}`);
+    return script(`FORCE_MOVE STEPPER="${stepper}" DISTANCE=${d} VELOCITY=${feedFor(axis)}`);
   }
 
   const qgl = () => script('QUAD_GANTRY_LEVEL');
@@ -649,7 +654,7 @@ function createToolheadCore(api: PluginApi, printerId: string) {
   const setSpeed = (pct: number) => script(`M220 S${Math.round(pct)}`);
   const setFlow = (pct: number) => script(`M221 S${Math.round(pct)}`);
 
-  function extrude(dir: 1 | -1): void {
+  function extrude(dir: 1 | -1): Promise<void> {
     // Unset manual retract settings inherit the saved Extrude values for existing users.
     const extrudeLength = asPositiveNumber(settingsApi.get<unknown>('tools.extrudeLen'), 10);
     const extrudeSpeed = asPositiveNumber(settingsApi.get<unknown>('tools.extrudeSpeed'), 5);
@@ -659,7 +664,7 @@ function createToolheadCore(api: PluginApi, printerId: string) {
       retractLength: asPositiveNumber(settingsApi.get<unknown>('tools.manualRetractLen'), extrudeLength),
       retractSpeed: asPositiveNumber(settingsApi.get<unknown>('tools.manualRetractSpeed'), extrudeSpeed),
     };
-    script(manualExtrusionGcode(dir, settings));
+    return script(manualExtrusionGcode(dir, settings));
   }
 
   const activateExtruder = (name: string) => script(`ACTIVATE_EXTRUDER EXTRUDER=${name}`);
@@ -688,29 +693,29 @@ function createToolheadCore(api: PluginApi, printerId: string) {
     return carriage === dualCarriageName() ? [...DC_MODES] : ['PRIMARY'];
   }
 
-  function setCarriageMode(carriage: string, mode: DualCarriageMode): void {
-    script(`SET_DUAL_CARRIAGE CARRIAGE=${cleanCarriage(carriage)} MODE=${mode}`);
+  function setCarriageMode(carriage: string, mode: DualCarriageMode): Promise<void> {
+    return script(`SET_DUAL_CARRIAGE CARRIAGE=${cleanCarriage(carriage)} MODE=${mode}`);
   }
 
   // DIRECT mode (experimental branch generic_cartesian)
-  function setCarriageDirect(carriage: string, enable: boolean): void {
+  function setCarriageDirect(carriage: string, enable: boolean): Promise<void> {
     const c = cleanCarriage(carriage);
     if (enable) {
       const axis = (ui.directAxis || 'U').toUpperCase();
-      script(`SET_DUAL_CARRIAGE CARRIAGE=${c} MODE=DIRECT GCODE_AXIS=${axis}`);
+      return script(`SET_DUAL_CARRIAGE CARRIAGE=${c} MODE=DIRECT GCODE_AXIS=${axis}`);
     } else {
-      script(`SET_DUAL_CARRIAGE CARRIAGE=${c} MODE=PRIMARY`);
+      return script(`SET_DUAL_CARRIAGE CARRIAGE=${c} MODE=PRIMARY`);
     }
   }
 
-  function jogDirect(dist: number): void {
+  function jogDirect(dist: number): Promise<void> {
     const axis = ui.directAxis || 'U';
-    script(`G91\nG0 ${axis}${dist} F${Math.round(ui.feedXY * 60)}\nG90`);
+    return script(`G91\nG0 ${axis}${dist} F${Math.round(ui.feedXY * 60)}\nG90`);
   }
 
-  function moveToDirect(value: number): void {
+  function moveToDirect(value: number): Promise<void> {
     const axis = ui.directAxis || 'U';
-    script(`G90\nG0 ${axis}${value} F${Math.round(ui.feedXY * 60)}`);
+    return script(`G90\nG0 ${axis}${value} F${Math.round(ui.feedXY * 60)}`);
   }
 
   const runTool = (tool: string) => script(tool);
@@ -853,6 +858,20 @@ const keeper = createCoreKeeper<ToolheadStore>({
   create: (pid, api) => createToolheadCore(api, pid),
   cap: 4,
 });
+
+/** Hold the core of an Action's captured printer through its asynchronous work.
+ * @param api The owning Core Widgets API.
+ * @param printerId Printer fixed when the Action began.
+ * @param operation Work against that printer's state and settings.
+ * @returns The operation result after releasing the temporary hold.
+ */
+export async function withToolheadCore<T>(
+  api: PluginApi, printerId: string, operation: (core: ToolheadStore) => T | Promise<T>,
+): Promise<T> {
+  const core = keeper.acquire(printerId, api);
+  try { return await operation(core); }
+  finally { keeper.release(printerId); }
+}
 
 /**
  * Хук положения головы / инструментов.

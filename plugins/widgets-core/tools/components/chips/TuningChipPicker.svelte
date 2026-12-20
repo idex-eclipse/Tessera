@@ -2,6 +2,7 @@
   import { usePluginApi } from '../../../../../plugin-sdk/src/svelte/index';
   import { useToolhead } from '../../data/use-toolhead.svelte';
   import PickerSection from '../../../../shared/PickerAccordion.svelte';
+  import { toolsControls } from '../../actions';
 
   type Item = { id: string; label: string };
 
@@ -10,6 +11,7 @@
   const api = usePluginApi();
   const i18n = api.i18n;
   const tools = useToolhead(api);
+  const controls = toolsControls(api);
 
   let rootEl = $state<HTMLDivElement | null>(null);
 
@@ -43,6 +45,13 @@
       .map((g) => ({ ...g, items: g.items.filter((it) => !placed.has(it.id)) }))
       .filter((g) => g.items.length > 0);
   });
+  $effect(() => { void groups; api.actions.invalidate(); });
+
+  /** Shared picker headings invoke the owning Tools view action. */
+  function bindSection(node: HTMLButtonElement, toggle: () => void): () => void {
+    const binding = controls.button(node, { id: 'tools-toggle-picker-section', run: toggle });
+    return () => binding.destroy();
+  }
 
   function pick(id: string): void {
     if (!rootEl) return;
@@ -60,9 +69,13 @@
   {:else}
     <div class="picker-accs">
       {#each groups as g (g.id)}
-        <PickerSection title={g.title} count={g.items.length}>
+        <PickerSection title={g.title} count={g.items.length} bindTrigger={bindSection}>
           {#each g.items as it (it.id)}
-            <button class="picker-item" onclick={() => pick(it.id)}>
+            <button class="picker-item" use:controls.button={{
+              id: 'tools-pick-chip', params: { subject: it.id },
+              enabled: context => groups.some(group => group.items.some(item => item.id === context.params.subject)),
+              run: context => pick(context.params.subject ?? ''),
+            }}>
               <span class="picker-name">{it.label}</span>
             </button>
           {/each}
@@ -85,7 +98,8 @@
   }
 
   .picker-item:hover { background: var(--bg-surface-hover); }
-  .picker-name { font-weight: 600; color: var(--text-primary); }
+  /* Long translated names shrink without widening narrow or RTL picker layouts. */
+  .picker-name { font-weight: 600; color: var(--text-primary); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   
   .picker-empty {
     color: var(--text-muted); font-size: var(--font-size-sm);

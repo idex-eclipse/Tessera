@@ -9,7 +9,7 @@
   import KlipperNotReady from '../../../../../shared/klippy-state/KlippyNotReady.svelte';
   import { useKlippyState } from '../../../../../shared/klippy-state/use-klippy-state.svelte.ts';
 
-  import { useToolhead, DEFAULT_STEPS } from '../../../data/use-toolhead.svelte.ts';
+  import { useToolhead } from '../../../data/use-toolhead.svelte.ts';
   import { isRtl } from '../../../../../shared/popover-align';
 
   import SectionAccordion from '../../../../../shared/accordion/SectionAccordion.svelte';
@@ -20,8 +20,11 @@
   import { observeWidgetBox, type WidgetBox } from '../../../../../shared/responsive/observe-widget-box';
   import { forceMoveRowFit, rowsFit } from '../../../lib/tools-layout';
 
-  import { useSetting, type ReactiveSetting } from '../../../../../shared/settings/create-setting.svelte';
+  import { useSetting } from '../../../../../shared/settings/create-setting.svelte';
   import { asPositiveNumber } from '../../../../../shared/settings/parsers';
+  import type { MpuParams } from '../../../../../../plugin-sdk/src/types';
+  import { createToolsTuningCommitter, executeToolsAction, invokeToolsAction,
+    invokeToolsPrinterAction, type ToolsActionId, type ToolsPrinterActionId } from '../../../actions';
   import '../../../../../shared/input/inputs.css';
 
   const api = useWidget();
@@ -29,6 +32,17 @@
   const store = useToolhead(api);
 
   const klippy = useKlippyState(api);
+  let rootEl = $state<HTMLDivElement | null>(null);
+  const command = (id: ToolsPrinterActionId, params: MpuParams = {}) =>
+    invokeToolsPrinterAction(api, rootEl, id, params, () => id === 'tools-set-setting' || klippy.ready);
+  const viewAction = (id: ToolsActionId, run: () => void, params: MpuParams = {}) =>
+    invokeToolsAction(api, rootEl, id, run, params);
+  const committer = createToolsTuningCommitter(api, () => rootEl, () => api.printer.id,
+    key => klippy.ready && (key !== 'retraction' || store.meta.hasRetraction));
+  /** Tuning fields coalesce; motion buttons deliberately use one immediate Action. */
+  const tuning = (key: string, id: ToolsPrinterActionId, params: MpuParams) =>
+    committer.commit(key, id, params);
+  $effect(() => { void klippy.ready; void store.meta; api.actions.invalidate(); });
 
   // ---------------- раскладка по размеру виджета ----------------
   const sections = useAccordionState(api, 'tools.sections');
@@ -79,11 +93,13 @@
 
   async function showTip(el: HTMLElement, tool: string, spoolId: number): Promise<void> {
     const pos = positionTip(el);
-    spoolTip = { tool, spoolId, ...pos };
-    await store.refreshSpool(spoolId);
+    await invokeToolsAction(api, el, 'tools-show-spool-tip', async (context, signal) => {
+      spoolTip = { tool, spoolId, ...pos };
+      await executeToolsAction(api, 'tools-show-spool-tip', context, signal);
+    }, { tool, spoolId: String(spoolId) });
   }
 
-  function hideTip(): void { spoolTip = null; }
+  function hideTip(): void { void viewAction('tools-hide-spool-tip', () => { spoolTip = null; }); }
 
   function onChipHoverStart(e: PointerEvent, tool: string, spoolId: number | null): void {
     if (spoolId == null || e.pointerType !== 'mouse') return;
@@ -121,9 +137,7 @@
     store.meta.defaults.pa[store.th.activeExtruder] ?? { advance: 0, smooth: 0.04 },
   );
 
-  function clickTool(tool: string): void {
-    store.runTool(tool);
-  }
+  function clickTool(tool: string): void { void command('tools-select-tool', { tool }); }
   const AXES = ['X', 'Y', 'Z'] as const;
 
   function jogDisabled(axis: string): boolean {
@@ -151,12 +165,24 @@
   onDestroy(() => {
     if (hoverTimer) clearTimeout(hoverTimer);
     if (pressTimer) clearTimeout(pressTimer);
+    committer.dispose();
   });
 
-  function setExt(setting: ReactiveSetting<number>, raw: string): void {
+  function setExt(key: string, raw: string): void {
     const n = Number(raw);
     if (!Number.isFinite(n) || n <= 0) return;
-    setting.set(n);
+    void command('tools-set-setting', { key, value: String(n) });
+  }
+
+  /** Enter submits one coordinate Action and preserves the draft if it fails. */
+  function submitPosition(input: HTMLInputElement, axis: string): void {
+    const raw = input.value.trim();
+    if (!raw) return;
+    const value = Number(raw);
+    if (!Number.isFinite(value)) return;
+    void command('tools-move-to', { axis, value: String(value) }).then(result => {
+      if (result === 'done' && input.isConnected) { input.value = ''; input.blur(); }
+    });
   }
 
   function canType(axis: string): boolean {
@@ -176,9 +202,23 @@
   let duX = $derived(directActive && store.meta.directPrimaryAxis === 'x');
   let duY = $derived(directActive && store.meta.directPrimaryAxis === 'y');
 
-  onDestroy(() => {
+  const offPrinter = api.onPrinterChange(() => {
+    modeMenu = null;
+    spoolTip = null;
     if (hoverTimer) clearTimeout(hoverTimer);
     if (pressTimer) clearTimeout(pressTimer);
+  });
+  onDestroy(offPrinter);
+  $effect(() => {
+    if (!modeMenu) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.defaultPrevented) {
+        event.preventDefault();
+        void viewAction('tools-close-carriage-menu', () => { modeMenu = null; });
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
   });
 </script>
 
@@ -192,12 +232,12 @@
         <SectionAccordion
           {title}
           open={sections.isOpen(id, box.narrow, !box.narrow)}
-          onToggle={() => sections.toggle(id, box.narrow, !box.narrow)}
+          onToggle={() => { void viewAction('tools-toggle-section', () => sections.toggle(id, box.narrow, !box.narrow), { section: id }); }}
           {children}
         />
       {/snippet}
 
-      <div class="tools-box" use:observeWidgetBox={(b) => (box = b)}>
+      <div class="tools-box" bind:this={rootEl} use:observeWidgetBox={(b) => (box = b)}>
       <div class="tools">
         <!-- tools-move (replacement): everything above the sections: tool chips, dual carriage, step, jog pad or axis rows, home and position -->
         <ExtensionPoint point="tools-move">
@@ -241,7 +281,7 @@
                     title={dcPrinting()
                       ? i18n.t('widgets.tools.dcBlockedPrint')
                       : i18n.t('widgets.tools.dcMode')}
-                    onclick={(e) => openModeMenu(e, name)}
+                    onclick={(e) => { void invokeToolsAction(api, e.currentTarget, 'tools-open-carriage-menu', () => openModeMenu(e, name), { carriage: name }); }}
                   >
                     {cleanCarriage(name)}: {mode}
                     <Icon name="chevron-down" size={12} />
@@ -257,7 +297,7 @@
                 {#each store.meta.steppers as st (st)}
                   <div class="axis-row fm-row" class:stacked={!forceMoveRowFit(box.width)}>
                     {#each fmStepsDesc as s (s)}
-                      <button class="btn rsq" onclick={() => store.forceMoveStepper(st, -s)}>
+                      <button class="btn rsq" onclick={() => { void command('tools-force-move-stepper', { stepper: st, distance: String(-s) }); }}>
                         −{fmt(s)}
                       </button>
                     {/each}
@@ -265,7 +305,7 @@
                     <bdi class="fm-name" title={st}>{st}</bdi>
 
                     {#each fmSteps as s (s)}
-                      <button class="btn rsq" onclick={() => store.forceMoveStepper(st, s)}>
+                      <button class="btn rsq" onclick={() => { void command('tools-force-move-stepper', { stepper: st, distance: String(s) }); }}>
                         +{fmt(s)}
                       </button>
                     {/each}
@@ -276,45 +316,45 @@
               <div class="move-area">
                 <!-- Единый grid: XY-крест + Z-колонка -->
                 <div class="cross" class:du-x={duX} class:du-y={duY}>
-                  <button class="btn sq a-yup" disabled={jogDisabled('Y')} onclick={() => store.jog('Y', step)}>
+                  <button class="btn sq a-yup" disabled={jogDisabled('Y')} onclick={() => { void command('tools-jog', { axis: 'Y', distance: String(step) }); }}>
                     <Icon name="chevron-up" size={16} />
                   </button>
-                  <button class="btn sq a-xmin" disabled={jogDisabled('X')} onclick={() => store.jog('X', -step)}>
+                  <button class="btn sq a-xmin" disabled={jogDisabled('X')} onclick={() => { void command('tools-jog', { axis: 'X', distance: String(-step) }); }}>
                     <Icon name="chevron-left" size={16} />
                   </button>
                   <span class="pad-label a-lab">XY</span>
-                  <button class="btn sq a-xmax" disabled={jogDisabled('X')} onclick={() => store.jog('X', step)}>
+                  <button class="btn sq a-xmax" disabled={jogDisabled('X')} onclick={() => { void command('tools-jog', { axis: 'X', distance: String(step) }); }}>
                     <Icon name="chevron-right" size={16} />
                   </button>
-                  <button class="btn sq a-ymin" disabled={jogDisabled('Y')} onclick={() => store.jog('Y', -step)}>
+                  <button class="btn sq a-ymin" disabled={jogDisabled('Y')} onclick={() => { void command('tools-jog', { axis: 'Y', distance: String(-step) }); }}>
                     <Icon name="chevron-down" size={16} />
                   </button>
 
                   <!-- Z-колонка -->
-                  <button class="btn sq a-zup" disabled={jogDisabled('Z')} onclick={() => store.jog('Z', step)}>
+                  <button class="btn sq a-zup" disabled={jogDisabled('Z')} onclick={() => { void command('tools-jog', { axis: 'Z', distance: String(step) }); }}>
                     <Icon name="chevron-up" size={16} />
                   </button>
                   <span class="pad-label a-zlab">Z</span>
-                  <button class="btn sq a-zmin" disabled={jogDisabled('Z')} onclick={() => store.jog('Z', -step)}>
+                  <button class="btn sq a-zmin" disabled={jogDisabled('Z')} onclick={() => { void command('tools-jog', { axis: 'Z', distance: String(-step) }); }}>
                     <Icon name="chevron-down" size={16} />
                   </button>
 
                   {#if duX}
-                    <button class="btn sq du a-umin" disabled={jogDirectDisabled()} onclick={() => store.jogDirect(-step)}>
+                    <button class="btn sq du a-umin" disabled={jogDirectDisabled()} onclick={() => { void command('tools-jog', { axis: 'direct', distance: String(-step) }); }}>
                       <Icon name="chevron-left" size={16} />
                     </button>
                     <span class="pad-label accent a-ulab">{store.ui.directAxis}</span>
-                    <button class="btn sq du a-umax" disabled={jogDirectDisabled()} onclick={() => store.jogDirect(step)}>
+                    <button class="btn sq du a-umax" disabled={jogDirectDisabled()} onclick={() => { void command('tools-jog', { axis: 'direct', distance: String(step) }); }}>
                       <Icon name="chevron-right" size={16} />
                     </button>
                   {/if}
 
                   {#if duY}
-                    <button class="btn sq du a-umax" disabled={jogDirectDisabled()} onclick={() => store.jogDirect(step)}>
+                    <button class="btn sq du a-umax" disabled={jogDirectDisabled()} onclick={() => { void command('tools-jog', { axis: 'direct', distance: String(step) }); }}>
                       <Icon name="chevron-up" size={16} />
                     </button>
                     <span class="pad-label accent a-ulab">{store.ui.directAxis}</span>
-                    <button class="btn sq du a-umin" disabled={jogDirectDisabled()} onclick={() => store.jogDirect(-step)}>
+                    <button class="btn sq du a-umin" disabled={jogDirectDisabled()} onclick={() => { void command('tools-jog', { axis: 'direct', distance: String(-step) }); }}>
                       <Icon name="chevron-down" size={16} />
                     </button>
                   {/if}
@@ -322,14 +362,14 @@
 
                 <div class="home-col">
                   <div class="home-row wide">
-                    <button class="btn rsq home all" title="{i18n.t('widgets.tools.home')} {i18n.t('widgets.tools.homeall')}" onclick={() => store.homeAll()}>
+                    <button class="btn rsq home all" title="{i18n.t('widgets.tools.home')} {i18n.t('widgets.tools.homeall')}" onclick={() => { void command('tools-home'); }}>
                       <Icon name="home" size={14} />
                       <span class="home-label">{i18n.t('widgets.tools.homeAll')}</span>
                     </button>
                     <button
                       class="btn rsq home all"
                       title="{i18n.t('widgets.tools.home')} XY"
-                      onclick={() => store.homeAxes('X Y')}
+                      onclick={() => { void command('tools-home', { axes: 'X Y' }); }}
                     >
                       <Icon name="home" size={14} />
                       <span class="home-label">XY</span>
@@ -337,15 +377,15 @@
                   </div>
 
                   <div class="home-row axes">
-                    <button class="btn rsq home" title="{i18n.t('widgets.tools.home')} X" onclick={() => store.homeAxes('X')}>
+                    <button class="btn rsq home" title="{i18n.t('widgets.tools.home')} X" onclick={() => { void command('tools-home', { axes: 'X' }); }}>
                       <Icon name="home" size={14} />
                       <span class="home-label">X</span>
                     </button>
-                    <button class="btn rsq home" title="{i18n.t('widgets.tools.home')} Y" onclick={() => store.homeAxes('Y')}>
+                    <button class="btn rsq home" title="{i18n.t('widgets.tools.home')} Y" onclick={() => { void command('tools-home', { axes: 'Y' }); }}>
                       <Icon name="home" size={14} />
                       <span class="home-label">Y</span>
                     </button>
-                    <button class="btn rsq home" title="{i18n.t('widgets.tools.home')} Z" onclick={() => store.homeAxes('Z')}>
+                    <button class="btn rsq home" title="{i18n.t('widgets.tools.home')} Z" onclick={() => { void command('tools-home', { axes: 'Z' }); }}>
                       <Icon name="home" size={14} />
                       <span class="home-label">Z</span>
                     </button>
@@ -356,7 +396,7 @@
                       {#if store.hasQgl}
                         <button
                           class="btn rsq calib"
-                          onclick={() => store.qgl()}
+                          onclick={() => { void command('tools-level', { kind: 'qgl' }); }}
                           title={i18n.t('widgets.tools.qglHint')}
                         >
                           {i18n.t('widgets.tools.qgl')}
@@ -365,7 +405,7 @@
                       {#if store.hasZTilt}
                         <button
                           class="btn rsq calib"
-                          onclick={() => store.zTiltAdjust()}
+                          onclick={() => { void command('tools-level', { kind: 'z-tilt' }); }}
                           title={i18n.t('widgets.tools.zTiltHint')}
                         >
                           {i18n.t('widgets.tools.zTilt')}
@@ -378,7 +418,7 @@
 
               <div class="row chips steps">
                 {#each steps as s, i (i)}
-                  <button class="chip" class:active={stepIdx === i} onclick={() => (stepIdx = i)}>
+                  <button class="chip" class:active={stepIdx === i} onclick={() => { void viewAction('tools-select-step', () => { stepIdx = i; }, { index: String(i) }); }}>
                     {fmt(s)}
                   </button>
                 {/each}
@@ -389,7 +429,7 @@
                 {#each AXES as axis, i (axis)}
                   <div class="axis-row">
                     {#each [...steps].reverse() as s (s)}
-                      <button class="btn rsq" disabled={jogDisabled(axis)} onclick={() => store.jog(axis, -s, false)}>
+                      <button class="btn rsq" disabled={jogDisabled(axis)} onclick={() => { void command('tools-jog', { axis, distance: String(-s), invert: 'false' }); }}>
                         −{fmt(s)}
                       </button>
                     {/each}
@@ -406,12 +446,7 @@
                           placeholder={(store.th.gcodePosition[i] ?? 0).toFixed(axis === 'Z' ? 3 : 2)}
                           onkeydown={(e) => {
                             if (e.key !== 'Enter') return;
-                            const v = Number(e.currentTarget.value);
-                            if (Number.isFinite(v)) {
-                              store.moveTo(axis, v);
-                              e.currentTarget.value = '';
-                              e.currentTarget.blur();
-                            }
+                            submitPosition(e.currentTarget, axis);
                           }}
                         />
                       {:else}
@@ -422,7 +457,7 @@
                     </div>
 
                     {#each steps as s (s)}
-                      <button class="btn rsq" disabled={jogDisabled(axis)} onclick={() => store.jog(axis, s, false)}>
+                      <button class="btn rsq" disabled={jogDisabled(axis)} onclick={() => { void command('tools-jog', { axis, distance: String(s), invert: 'false' }); }}>
                         +{fmt(s)}
                       </button>
                     {/each}
@@ -432,7 +467,7 @@
                 {#if directActive}
                   <div class="axis-row">
                     {#each [...steps].reverse() as s (s)}
-                      <button class="btn rsq dir" disabled={jogDirectDisabled()} onclick={() => store.jogDirect(-s)}>
+                      <button class="btn rsq dir" disabled={jogDirectDisabled()} onclick={() => { void command('tools-jog', { axis: 'direct', distance: String(-s) }); }}>
                         −{fmt(s)}
                       </button>
                     {/each}
@@ -449,12 +484,7 @@
                           placeholder={(store.th.gcodePosition[4] ?? 0).toFixed(2)}
                           onkeydown={(e) => {
                             if (e.key !== 'Enter') return;
-                            const v = Number(e.currentTarget.value);
-                            if (Number.isFinite(v)) {
-                              store.moveToDirect(v);
-                              e.currentTarget.value = '';
-                              e.currentTarget.blur();
-                            }
+                            submitPosition(e.currentTarget, 'direct');
                           }}
                         />
                       {:else}
@@ -465,7 +495,7 @@
                     </div>
 
                     {#each steps as s (s)}
-                      <button class="btn rsq dir" disabled={jogDirectDisabled()} onclick={() => store.jogDirect(s)}>
+                      <button class="btn rsq dir" disabled={jogDirectDisabled()} onclick={() => { void command('tools-jog', { axis: 'direct', distance: String(s) }); }}>
                         +{fmt(s)}
                       </button>
                     {/each}
@@ -477,26 +507,26 @@
                 <div class="home-area">
                   <div class="home-col rows-home">
                     <div class="home-row wide">
-                      <button class="btn rsq home all" title={i18n.t('widgets.tools.homeAll')} onclick={() => store.homeAll()}>
+                      <button class="btn rsq home all" title={i18n.t('widgets.tools.homeAll')} onclick={() => { void command('tools-home'); }}>
                         <Icon name="home" size={14} />
                       </button>
                       <button
                         class="btn rsq home all"
                         title="{i18n.t('widgets.tools.home')} XY"
-                        onclick={() => store.homeAxes('X Y')}
+                        onclick={() => { void command('tools-home', { axes: 'X Y' }); }}
                       >
                         <Icon name="home" size={12} />
                         <span class="home-label">XY</span>
                       </button>
                     </div>
                     <div class="home-row axes">
-                      <button class="btn rsq home" title="{i18n.t('widgets.tools.home')} X" onclick={() => store.homeAxes('X')}>
+                      <button class="btn rsq home" title="{i18n.t('widgets.tools.home')} X" onclick={() => { void command('tools-home', { axes: 'X' }); }}>
                         <span class="home-label">X</span>
                       </button>
-                      <button class="btn rsq home" title="{i18n.t('widgets.tools.home')} Y" onclick={() => store.homeAxes('Y')}>
+                      <button class="btn rsq home" title="{i18n.t('widgets.tools.home')} Y" onclick={() => { void command('tools-home', { axes: 'Y' }); }}>
                         <span class="home-label">Y</span>
                       </button>
-                      <button class="btn rsq home" title="{i18n.t('widgets.tools.home')} Z" onclick={() => store.homeAxes('Z')}>
+                      <button class="btn rsq home" title="{i18n.t('widgets.tools.home')} Z" onclick={() => { void command('tools-home', { axes: 'Z' }); }}>
                         <span class="home-label">Z</span>
                       </button>
                     </div>
@@ -507,7 +537,7 @@
                       {#if store.hasQgl}
                         <button
                           class="btn rsq calib"
-                          onclick={() => store.qgl()}
+                          onclick={() => { void command('tools-level', { kind: 'qgl' }); }}
                           title={i18n.t('widgets.tools.qglHint')}
                         >
                           QGL
@@ -516,7 +546,7 @@
                       {#if store.hasZTilt}
                         <button
                           class="btn rsq calib"
-                          onclick={() => store.zTiltAdjust()}
+                          onclick={() => { void command('tools-level', { kind: 'z-tilt' }); }}
                           title={i18n.t('widgets.tools.zTiltHint')}
                         >
                           Z-TILT
@@ -544,12 +574,7 @@
                         placeholder={(store.th.gcodePosition[i] ?? 0).toFixed(axis === 'Z' ? 3 : 2)}
                         onkeydown={(e) => {
                           if (e.key !== 'Enter') return;
-                          const v = Number(e.currentTarget.value);
-                          if (Number.isFinite(v)) {
-                            store.moveTo(axis, v);
-                            e.currentTarget.value = '';
-                            e.currentTarget.blur();
-                          }
+                          submitPosition(e.currentTarget, axis);
                         }}
                       />
                     {:else}
@@ -573,12 +598,7 @@
                         placeholder={(store.th.gcodePosition[4] ?? 0).toFixed(2)}
                         onkeydown={(e) => {
                           if (e.key !== 'Enter') return;
-                          const v = Number(e.currentTarget.value);
-                          if (Number.isFinite(v)) {
-                            store.moveToDirect(v);
-                            e.currentTarget.value = '';
-                            e.currentTarget.blur();
-                          }
+                          submitPosition(e.currentTarget, 'direct');
                         }}
                       />
                     {:else}
@@ -605,7 +625,7 @@
                       <button
                         class="chip"
                         class:active={store.th.activeExtruder === e}
-                        onclick={() => store.activateExtruder(e)}
+                        onclick={() => { void command('tools-select-extruder', { extruder: e }); }}
                       >
                         {e}
                       </button>
@@ -624,7 +644,7 @@
                       min="0.1"
                       step="any"
                       value={extLen}
-                      onchange={(e) => setExt(extLenSetting, e.currentTarget.value)}
+                      onchange={(e) => setExt('extrudeLen', e.currentTarget.value)}
                     />
                     <span class="mpu-field-unit">mm</span>
                   </label>
@@ -638,7 +658,7 @@
                       min="0.1"
                       step="any"
                       value={extSpeed}
-                      onchange={(e) => setExt(extSpeedSetting, e.currentTarget.value)}
+                      onchange={(e) => setExt('extrudeSpeed', e.currentTarget.value)}
                     />
                     <span class="mpu-field-unit">mm/s</span>
                   </label>
@@ -647,7 +667,7 @@
                     class="btn ext-btn ext-action"
                     disabled={store.coldBlocked()}
                     title={store.coldBlocked() ? i18n.t('widgets.tools.cold') : ''}
-                    onclick={() => store.extrude(1)}
+                    onclick={() => { void command('tools-manual-extrude', { direction: '1' }); }}
                   >
                     {i18n.t('widgets.tools.extrude')}
                     <Icon name="chevron-down" size={14} />
@@ -662,7 +682,7 @@
                       min="0.1"
                       step="any"
                       value={retLen}
-                      onchange={(e) => setExt(retLenSetting, e.currentTarget.value)}
+                      onchange={(e) => setExt('manualRetractLen', e.currentTarget.value)}
                     />
                     <span class="mpu-field-unit">mm</span>
                   </label>
@@ -676,7 +696,7 @@
                       min="0.1"
                       step="any"
                       value={retSpeed}
-                      onchange={(e) => setExt(retSpeedSetting, e.currentTarget.value)}
+                      onchange={(e) => setExt('manualRetractSpeed', e.currentTarget.value)}
                     />
                     <span class="mpu-field-unit">mm/s</span>
                   </label>
@@ -685,7 +705,7 @@
                     class="btn ext-btn ret-action"
                     disabled={store.coldBlocked()}
                     title={store.coldBlocked() ? i18n.t('widgets.tools.cold') : ''}
-                    onclick={() => store.extrude(-1)}
+                    onclick={() => { void command('tools-manual-extrude', { direction: '-1' }); }}
                   >
                     {i18n.t('widgets.tools.retract')}
                     <Icon name="chevron-up" size={14} />
@@ -708,14 +728,14 @@
                 <SliderField
                   label={i18n.t('widgets.tools.speed')}
                   value={speedView} min={1} max={200} step={1} unit="%"
-                  onCommit={(v) => store.setSpeed(v)}
-                  onReset={() => store.setSpeed(100)}
+                  onCommit={(v) => { void tuning('speed', 'tools-set-speed', { value: String(v) }); }}
+                  onReset={() => { void tuning('speed', 'tools-set-speed', { value: '100' }); }}
                 />
                 <SliderField
                   label={i18n.t('widgets.tools.flow')}
                   value={flowView} min={1} max={200} step={1} unit="%"
-                  onCommit={(v) => store.setFlow(v)}
-                  onReset={() => store.setFlow(100)}
+                  onCommit={(v) => { void tuning('flow', 'tools-set-flow', { value: String(v) }); }}
+                  onReset={() => { void tuning('flow', 'tools-set-flow', { value: '100' }); }}
                 />
               </SliderGrid>
             {/snippet}
@@ -732,14 +752,14 @@
                 <SliderField
                   label={i18n.t('widgets.tools.pa')}
                   value={paVal.advance} min={0} max={2} step={0.001} unit="s" decimals={3}
-                  onCommit={(v) => store.setPA({ advance: v })}
-                  onReset={() => store.setPA({ advance: paDef.advance })}
+                  onCommit={(v) => { void tuning('pa-advance', 'tools-set-pa', { extruder: store.th.activeExtruder, advance: String(v) }); }}
+                  onReset={() => { void tuning('pa-advance', 'tools-set-pa', { extruder: store.th.activeExtruder, advance: String(paDef.advance) }); }}
                 />
                 <SliderField
                   label={i18n.t('widgets.tools.paSmooth')}
                   value={paVal.smooth} min={0} max={0.2} step={0.001} unit="s" decimals={3}
-                  onCommit={(v) => store.setPA({ smooth: v })}
-                  onReset={() => store.setPA({ smooth: paDef.smooth })}
+                  onCommit={(v) => { void tuning('pa-smooth', 'tools-set-pa', { extruder: store.th.activeExtruder, smooth: String(v) }); }}
+                  onReset={() => { void tuning('pa-smooth', 'tools-set-pa', { extruder: store.th.activeExtruder, smooth: String(paDef.smooth) }); }}
                 />
               </SliderGrid>
             {/snippet}
@@ -757,26 +777,26 @@
                   <SliderField
                     label={i18n.t('widgets.tools.retractLength')}
                     value={store.th.retraction.length} min={0} max={5} step={0.05} unit="mm" decimals={2}
-                    onCommit={(v) => store.setRetraction({ length: v })}
-                    onReset={() => store.setRetraction({ length: store.meta.defaults.retraction.length })}
+                    onCommit={(v) => { void tuning('retraction-length', 'tools-set-retraction', { length: String(v) }); }}
+                    onReset={() => { void tuning('retraction-length', 'tools-set-retraction', { length: String(store.meta.defaults.retraction.length) }); }}
                   />
                   <SliderField
                     label={i18n.t('widgets.tools.retractSpeed')}
                     value={store.th.retraction.speed} min={1} max={100} step={1} unit="mm/s"
-                    onCommit={(v) => store.setRetraction({ speed: v })}
-                    onReset={() => store.setRetraction({ speed: store.meta.defaults.retraction.speed })}
+                    onCommit={(v) => { void tuning('retraction-speed', 'tools-set-retraction', { speed: String(v) }); }}
+                    onReset={() => { void tuning('retraction-speed', 'tools-set-retraction', { speed: String(store.meta.defaults.retraction.speed) }); }}
                   />
                   <SliderField
                     label={i18n.t('widgets.tools.unretractExtra')}
                     value={store.th.retraction.extra} min={0} max={5} step={0.05} unit="mm" decimals={2}
-                    onCommit={(v) => store.setRetraction({ extra: v })}
-                    onReset={() => store.setRetraction({ extra: store.meta.defaults.retraction.extra })}
+                    onCommit={(v) => { void tuning('retraction-extra', 'tools-set-retraction', { extra: String(v) }); }}
+                    onReset={() => { void tuning('retraction-extra', 'tools-set-retraction', { extra: String(store.meta.defaults.retraction.extra) }); }}
                   />
                   <SliderField
                     label={i18n.t('widgets.tools.unretractSpeed')}
                     value={store.th.retraction.unspeed} min={1} max={100} step={1} unit="mm/s"
-                    onCommit={(v) => store.setRetraction({ unspeed: v })}
-                    onReset={() => store.setRetraction({ unspeed: store.meta.defaults.retraction.unspeed })}
+                    onCommit={(v) => { void tuning('retraction-unspeed', 'tools-set-retraction', { unspeed: String(v) }); }}
+                    onReset={() => { void tuning('retraction-unspeed', 'tools-set-retraction', { unspeed: String(store.meta.defaults.retraction.unspeed) }); }}
                   />
                 </SliderGrid>
               {/snippet}
@@ -794,7 +814,7 @@
       {#if modeMenu}
         <!-- Captured at render time: click handlers fire later, when `modeMenu` may already be null. -->
         {@const carriage = modeMenu.carriage}
-        <div class="menu-backdrop" onclick={() => (modeMenu = null)} role="presentation"></div>
+        <div class="menu-backdrop" onclick={() => { void viewAction('tools-close-carriage-menu', () => { modeMenu = null; }); }} role="presentation"></div>
 
         <div
           class="dc-menu"
@@ -810,8 +830,9 @@
               class="dc-item"
               class:checked={current === m}
               onclick={() => {
-                store.setCarriageMode(carriage, m);
-                modeMenu = null;
+                void command('tools-set-carriage-mode', { carriage, mode: m }).then(result => {
+                  if (result === 'done') modeMenu = null;
+                });
               }}
             >
               <span class="check">{current === m ? '✓' : ''}</span>
@@ -826,8 +847,9 @@
               class="dc-item direct"
               class:checked={current === 'DIRECT'}
               onclick={() => {
-                store.setCarriageDirect(carriage, true);
-                modeMenu = null;
+                void command('tools-set-carriage-mode', { carriage, mode: 'DIRECT' }).then(result => {
+                  if (result === 'done') modeMenu = null;
+                });
               }}
             >
               <span class="check">{current === 'DIRECT' ? '✓' : ''}</span>

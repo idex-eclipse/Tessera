@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import { usePluginApi } from '../../../../../plugin-sdk/src/svelte/index';
   import { useToolhead } from '../../data/use-toolhead.svelte';
   import { useKlippyState } from '../../../../shared/klippy-state/use-klippy-state.svelte';
@@ -6,6 +7,8 @@
   import SliderField from '../../../../shared/slider-field/SliderField.svelte';
   import Icon from '../../../../shared/icons/Icon.svelte';
   import { placeChipPopover } from '../../../../shared/popover-align';
+  import type { MpuParams } from '../../../../../plugin-sdk/src/types';
+  import { createToolsTuningCommitter, invokeToolsAction } from '../../actions';
 
   type Subject = 'pressure_advance' | 'retraction' | 'flow' | 'speed';
 
@@ -15,6 +18,13 @@
   const i18n = api.i18n;
   const tools = useToolhead(api);
   const klippy = useKlippyState(api);
+  const committer = createToolsTuningCommitter(api, () => chipEl, () => api.printer.id,
+    key => !editMode && klippy.state === 'ready' && tools.meta.ready &&
+      (key !== 'retraction' || tools.meta.hasRetraction));
+  /** Keep only the newest committed chip value while a prior request is busy. */
+  const tuning = (key: string, id: 'tools-set-speed' | 'tools-set-flow' | 'tools-set-pa' | 'tools-set-retraction', params: MpuParams) =>
+    committer.commit(key, id, params);
+  $effect(() => { void klippy.state; void tools.meta; api.actions.invalidate(); });
 
   let subject = $derived((params.chipId ?? '') as Subject);
   let editMode = $derived(params.edit === '1');
@@ -60,14 +70,18 @@
     return `SET_PRESSURE_ADVANCE EXTRUDER=${tools.th.activeExtruder} ADVANCE=${a.toFixed(3)} SMOOTH_TIME=${s.toFixed(3)}`;
   });
 
-  function applyPA(): void {
+  async function applyPA(): Promise<void> {
     const a = Number(draftPA.advance);
     const s = Number(draftPA.smooth);
     if (!Number.isFinite(a) || !Number.isFinite(s)) return;
     pendingPA = { advance: a, smooth: s };
     dirtyPA = false;
-    tools.setPA({ advance: a, smooth: s });
-    popoverOpen = false;
+    const printerId = api.printer.id;
+    const extruder = tools.th.activeExtruder;
+    const result = await tuning(`pa-${extruder}`, 'tools-set-pa',
+      { extruder, advance: String(a), smooth: String(s) });
+    if (result !== 'done') { pendingPA = null; dirtyPA = true; return; }
+    if (printerId === api.printer.id && subject === 'pressure_advance') popoverOpen = false;
     setTimeout(() => {
       if (pendingPA && pendingPA.advance === a && pendingPA.smooth === s) {
         pendingPA = null;
@@ -127,7 +141,7 @@
     return parts.join(' ');
   });
 
-  function applyR(): void {
+  async function applyR(): Promise<void> {
     const patch: { length?: number; speed?: number; extra?: number; unspeed?: number } = {};
     const l = Number(draftR.length); if (draftR.length !== '' && Number.isFinite(l)) patch.length = l;
     const s = Number(draftR.speed); if (draftR.speed !== '' && Number.isFinite(s)) patch.speed = s;
@@ -136,8 +150,11 @@
     if (Object.keys(patch).length === 0) return;
     pendingR = patch;
     dirtyR = false;
-    tools.setRetraction(patch);
-    popoverOpen = false;
+    const printerId = api.printer.id;
+    const result = await tuning('retraction', 'tools-set-retraction',
+      Object.fromEntries(Object.entries(patch).map(([key, value]) => [key, String(value)])));
+    if (result !== 'done') { pendingR = null; dirtyR = true; return; }
+    if (printerId === api.printer.id && subject === 'retraction') popoverOpen = false;
     setTimeout(() => {
       if (pendingR === patch) pendingR = null;
     }, 3000);
@@ -187,15 +204,19 @@
   let speedPct = $derived(pctOf(tools.th.speedFactor));
 
   function setFlow(pct: number): void {
-    tools.setFlow(pct);
-    popoverOpen = false;
+    const printerId = api.printer.id;
+    void tuning('flow', 'tools-set-flow', { value: String(pct) }).then(result => {
+      if (result === 'done' && printerId === api.printer.id) popoverOpen = false;
+    });
   }
   function setSpeed(pct: number): void {
-    tools.setSpeed(pct);
-    popoverOpen = false;
+    const printerId = api.printer.id;
+    void tuning('speed', 'tools-set-speed', { value: String(pct) }).then(result => {
+      if (result === 'done' && printerId === api.printer.id) popoverOpen = false;
+    });
   }
-  function resetFlow(): void { tools.setFlow(100); }
-  function resetSpeed(): void { tools.setSpeed(100); }
+  function resetFlow(): void { void tuning('flow', 'tools-set-flow', { value: '100' }); }
+  function resetSpeed(): void { void tuning('speed', 'tools-set-speed', { value: '100' }); }
 
   //popover
   let chipEl = $state<HTMLDivElement | null>(null);
@@ -231,25 +252,37 @@
     subject === 'pressure_advance' ? tools.th.activeExtruder : '',
   );
 
+  let validSubject = $derived(subject === 'pressure_advance' || subject === 'retraction' || subject === 'flow' || subject === 'speed');
   let missing = $derived(
     klippy.state === 'ready' && (subject === 'retraction' && !tools.meta.hasRetraction),
   );
   /** Do not expose tuning controls from a cached toolhead while Klippy is down. */
-  let disabled = $derived(editMode || missing || !subject || klippy.state !== 'ready');
+  let disabled = $derived(editMode || missing || !validSubject || !tools.meta.ready || klippy.state !== 'ready');
 
   function closePopover(): void { popoverOpen = false; }
+  function activateChip(): void {
+    void invokeToolsAction(api, chipEl, 'tools-open-chip', openPopover,
+      { subject }, () => !disabled);
+  }
+  function dismissChip(origin: Element | null): void {
+    void invokeToolsAction(api, origin, 'tools-close-chip', closePopover);
+  }
 
   $effect(() => {
     // The open editor must close when its command target is unavailable.
-    if (klippy.state !== 'ready') popoverOpen = false;
+    if (disabled) popoverOpen = false;
   });
 
   $effect(() => {
     if (!popoverOpen) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') popoverOpen = false; };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); dismissChip(chipEl); }
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   });
+  const offPrinter = api.onPrinterChange(closePopover);
+  onDestroy(() => { offPrinter(); committer.dispose(); });
 </script>
 
 <div class="chip-root">
@@ -258,11 +291,11 @@
     class:missing
     class:interactive={!disabled}
     bind:this={chipEl}
-    onclick={openPopover}
+    onclick={activateChip}
     role="button"
     aria-disabled={disabled}
     tabindex={disabled ? -1 : 0}
-    onkeydown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && !disabled) { e.preventDefault(); openPopover(); } }}
+    onkeydown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && !disabled) { e.preventDefault(); activateChip(); } }}
   >
     {#if klippy.state !== 'ready'}
       <KlippyNotReadyChip />
@@ -282,7 +315,7 @@
   </div>
 
   {#if popoverOpen && subject && !missing && klippy.state === 'ready'}
-    <div class="chip-popover-backdrop" onclick={closePopover} role="presentation"></div>
+    <div class="chip-popover-backdrop" onclick={(event) => dismissChip(event.currentTarget)} role="presentation"></div>
     <div class="chip-popover" style={popoverStyle}>
       <div class="pop-title">{label}</div>
 
@@ -313,8 +346,8 @@
         </div>
         <code class="preview" title={previewPA}>{previewPA}</code>
         <div class="pop-actions">
-          <button class="pop-btn" onclick={resetPA}>{i18n.t('widgets.tools.tuning.reset')}</button>
-          <button class="pop-btn primary" onclick={applyPA}>{i18n.t('widgets.tools.tuning.apply')}</button>
+          <button class="pop-btn" onclick={(event) => { void invokeToolsAction(api, event.currentTarget, 'tools-reset-chip', resetPA); }}>{i18n.t('widgets.tools.tuning.reset')}</button>
+          <button class="pop-btn primary" onclick={() => { void applyPA(); }}>{i18n.t('widgets.tools.tuning.apply')}</button>
         </div>
 
       {:else if subject === 'retraction'}
@@ -344,8 +377,8 @@
         </div>
         <code class="preview" title={previewR}>{previewR}</code>
         <div class="pop-actions">
-          <button class="pop-btn" onclick={resetR}>{i18n.t('widgets.tools.tuning.reset')}</button>
-          <button class="pop-btn primary" onclick={applyR}>{i18n.t('widgets.tools.tuning.apply')}</button>
+          <button class="pop-btn" onclick={(event) => { void invokeToolsAction(api, event.currentTarget, 'tools-reset-chip', resetR); }}>{i18n.t('widgets.tools.tuning.reset')}</button>
+          <button class="pop-btn primary" onclick={() => { void applyR(); }}>{i18n.t('widgets.tools.tuning.apply')}</button>
         </div>
 
       {:else if subject === 'speed'}
