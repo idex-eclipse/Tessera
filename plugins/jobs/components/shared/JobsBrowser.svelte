@@ -9,7 +9,7 @@
   import type { ThreeMFHandle } from '../../../shared/3mf-parser/types.ts';
 
   import { is3mf, jobsCustomAction, jobsMenuItems } from '../../lib/jobs-menu.ts';
-  import { uploadThreeMFPlate } from '../../lib/three-mf-upload.ts';
+  import { uploadThreeMFPlate } from '../../../shared/3mf-parser/three-mf-upload.ts';
   import { acquireJobsModal } from '../../state/page-ui-state.svelte.ts';
   import { jobsActionBridge } from '../../actions.ts';
   import { runUiAction } from '../../../shared/action-controls';

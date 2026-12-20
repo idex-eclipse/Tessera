@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { ThreeMFHandle } from '../../shared/3mf-parser/types';
-import { uploadThreeMFPlate } from '../lib/three-mf-upload';
+import { uploadThreeMFPlate } from '../../shared/3mf-parser/three-mf-upload';
 
 /** A deferred step makes cancellation timing observable without a real printer. */
 function deferred<T>() {

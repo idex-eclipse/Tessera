@@ -1,5 +1,5 @@
-import type { ThreeMFHandle } from '../../shared/3mf-parser/types';
-import type { FileRef } from '../../shared/file-table/file-ops';
+import type { ThreeMFHandle } from './types';
+import type { FileRef } from '../file-table/file-ops';
 
 /** The inspector needs only the two printer operations used by a plate. */
 export interface PlateFileOps {
