@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import type { MpuParams, PluginApi } from '../../../plugin-sdk/src/types';
 
   import { mountActionSurface } from '../core/action-registry.svelte';
@@ -31,6 +32,14 @@
   }
 
   let release: (() => void) | undefined;
+  let mountedParams: MpuParams = {};
+
+  /** Custom elements currently read params at mount, so only changed values require a new instance. */
+  function sameParams(next: MpuParams): boolean {
+    const keys = Object.keys(next);
+    return keys.length === Object.keys(mountedParams).length &&
+      keys.every(key => next[key] === mountedParams[key]);
+  }
 
   function cleanup(): void {
     release?.();
@@ -51,8 +60,11 @@
     try {
       current = document.createElement(tag) as MpuElement;
       current.api = api;
-      current.params = params;
-      syncDataset(current, params);
+      // The next effect remounts on changed values; object identity alone must not discard a dialog.
+      const initialParams = untrack(() => params);
+      mountedParams = { ...initialParams };
+      current.params = initialParams;
+      syncDataset(current, initialParams);
       release = mountActionSurface(api, current, () => actionPrinterId);
       hostEl.appendChild(current);
     } catch (error) {
@@ -63,16 +75,16 @@
   }
 
   $effect(() => {
+    void hostEl;
     void tag;
     void api;
-    mountEl();
+    untrack(mountEl);
     return cleanup;
   });
 
   $effect(() => {
-    if (!current) return;
-    current.params = params;
-    syncDataset(current, params);
+    const next = params;
+    if (current && !sameParams(next)) untrack(mountEl);
   });
 </script>
 
